@@ -59,23 +59,27 @@ jobs:
           echo "version_code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Decode optional release keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS_IN: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS_IN: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS_IN: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
-          echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_PASS=${{ secrets.ANDROID_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_PASS=${{ secrets.ANDROID_KEY_PASS }}" >> "$GITHUB_ENV"
+          if [[ -n "$ANDROID_KEYSTORE_B64" ]]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASS=${ANDROID_KEYSTORE_PASS_IN}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS_IN}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASS=${ANDROID_KEY_PASS_IN}" >> "$GITHUB_ENV"
+          else
+            echo "No release keystore secret configured; using debug signing fallback."
+          fi
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --no-daemon
 
       - name: Build Debug & Release APKs
-        run: >
-          ./gradlew assembleDebug assembleRelease
-          -PversionName=${{ steps.ver.outputs.version_name }}
-          -PversionCode=${{ steps.ver.outputs.version_code }}
-          --no-daemon
+        run: ./gradlew assembleDebug assembleRelease -PversionName="${{ steps.ver.outputs.version_name }}" -PversionCode="${{ steps.ver.outputs.version_code }}" --no-daemon
 
       - name: Prepare versioned APK files
         run: |
