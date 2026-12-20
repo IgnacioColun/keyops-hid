@@ -357,7 +357,7 @@ private fun ActiveTabContent(
             onSelectTransport = viewModel::selectTransport,
             onInitializeTransport = viewModel::initializeActiveTransport,
             onDisconnectTransport = viewModel::disconnectActiveTransport,
-            onRequestBtPermissions = onRequestBtPermissions,
+            onRequestBtPermissions = onRequestBluetoothPermissions,
             onMakeBtDiscoverable = onMakeBluetoothDiscoverable,
             onConnectBtHost = viewModel::connectBluetoothHost,
             onRefreshProbes = viewModel::refreshHardwareProbes,
