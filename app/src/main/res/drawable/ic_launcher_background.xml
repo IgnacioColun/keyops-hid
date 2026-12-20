@@ -4,11 +4,19 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Pure deep obsidian base -->
     <path
-        android:fillColor="#050A07"
+        android:fillColor="#040507"
         android:pathData="M0,0h108v108h-108z" />
+    <!-- Subtle cyber PCB traces -->
     <path
-        android:strokeColor="#0D2E1A"
-        android:strokeWidth="1"
-        android:pathData="M18,0v108M36,0v108M54,0v108M72,0v108M90,0v108M0,18h108M0,36h108M0,54h108M0,72h108M0,90h108" />
+        android:strokeColor="#0F2A1D"
+        android:strokeWidth="1.2"
+        android:pathData="M54,0 L54,18 M54,90 L54,108 M0,54 L18,54 M90,54 L108,54 M16,16 L28,28 M92,16 L80,28 M16,92 L28,80 M92,92 L80,80" />
+    <!-- Corner tactical brackets -->
+    <path
+        android:strokeColor="#00FF66"
+        android:strokeAlpha="0.35"
+        android:strokeWidth="1.5"
+        android:pathData="M14,26 L14,14 L26,14 M82,14 L94,14 L94,26 M14,82 L14,94 L26,94 M82,94 L94,94 L94,82" />
 </vector>

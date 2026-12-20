@@ -21,7 +21,7 @@ class KeyOpsApp : Application() {
         coordinator.setKeyboardLayout(prefs.keyboardLayout)
         coordinator.setSpeedProfile(prefs.speedProfile)
         coordinator.setHexTraceEnabled(prefs.hexTraceEnabled)
-        coordinator.selectTransport(prefs.preferredTransport)
+        coordinator.autoSelectUsbPriority(prefs.preferredTransport)
     }
 
     override fun onTerminate() {

@@ -54,6 +54,7 @@ fun LinkHidScreen(
     onInitializeTransport: () -> Unit,
     onDisconnectTransport: () -> Unit,
     onRequestBtPermissions: () -> Unit,
+    onOpenAppSettings: () -> Unit,
     onMakeBtDiscoverable: () -> Unit,
     onConnectBtHost: (String) -> Unit,
     onRefreshProbes: () -> Unit,
@@ -64,6 +65,12 @@ fun LinkHidScreen(
     onSelectSpeed: (SpeedProfile) -> Unit
 ) {
     val p = LocalTerminalPalette.current
+    val usbOrder = listOf(
+        TransportType.USB_GADGET,
+        TransportType.USB_SERIAL_BRIDGE,
+        TransportType.BLUETOOTH_HID,
+        TransportType.SIMULATOR
+    )
 
     Column(
         modifier = Modifier
@@ -72,16 +79,64 @@ fun LinkHidScreen(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Transport Selector
-        TerminalBox(title = "SELECTOR DE TRANSPORTE HID", accentBorder = true) {
+        // Permissions & Hardware Readiness Checklist
+        TerminalBox(title = "PERMISOS & HARDWARE") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TransportType.entries.forEach { t ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (hasBtPermissions) "Bluetooth/Notif: CONCEDIDOS" else "Bluetooth/Notif: PENDIENTES",
+                        color = if (hasBtPermissions) p.success else p.warning,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = if (usbGadgetDiagnostics.hasSu) "ROOT: SI" else "ROOT: NO",
+                        color = if (usbGadgetDiagnostics.hasSu) p.success else p.textMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (!hasBtPermissions) {
+                        TerminalActionButton(
+                            text = "CONCEDER PERMISOS",
+                            filled = true,
+                            color = p.warning,
+                            modifier = Modifier.weight(1f),
+                            onClick = onRequestBtPermissions
+                        )
+                    }
+                    TerminalActionButton(
+                        text = "SONDEAR HARDWARE",
+                        modifier = Modifier.weight(1f),
+                        onClick = onRefreshProbes
+                    )
+                    TerminalActionButton(
+                        text = "AJUSTES APP",
+                        color = p.textMuted,
+                        onClick = onOpenAppSettings
+                    )
+                }
+            }
+        }
+
+        // USB-First Transport Selector
+        TerminalBox(title = "ENLACE HID (USB PRIORITARIO)", accentBorder = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                usbOrder.forEach { t ->
                     val isSelected = activeTransport == t
                     val subtitle = when (t) {
-                        TransportType.BLUETOOTH_HID -> "Teclado Bluetooth nativo (Sin root, Android 9+)"
-                        TransportType.USB_GADGET -> "Cable USB directo /dev/hidg0 (Root + Kernel HID, BIOS/WinRE)"
-                        TransportType.USB_SERIAL_BRIDGE -> "Adaptador USB-OTG CH9329 / RP2040 (Sin root, BIOS/WinRE)"
-                        TransportType.SIMULATOR -> "Prueba local en pantalla sin enviar teclas reales"
+                        TransportType.USB_GADGET -> "Cable USB directo en BIOS/WinRE/OOBE (requiere root + kernel HID)"
+                        TransportType.USB_SERIAL_BRIDGE -> "Cable USB-OTG + CH9329/RP2040 para BIOS/PC sin root"
+                        TransportType.BLUETOOTH_HID -> "Teclado + Touchpad Bluetooth nativo (sin root, Android 9+)"
+                        TransportType.SIMULATOR -> "Modo prueba local sin PC conectado"
                     }
                     Row(
                         modifier = Modifier
@@ -101,7 +156,7 @@ fun LinkHidScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${if (isSelected) "▶" else " "} ${t.label}",
-                                color = if (isSelected) p.accent else p.textPrimary,
+                                color = p.textPrimary,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
@@ -115,7 +170,7 @@ fun LinkHidScreen(
                         }
                         TerminalTag(
                             text = if (isSelected) snapshot.status.name else "IDLE",
-                            color = if (isSelected && snapshot.status == ConnectionStatus.CONNECTED) p.success else p.accentDim
+                            color = if (isSelected && snapshot.status == ConnectionStatus.CONNECTED) p.success else p.textMuted
                         )
                     }
                 }
@@ -125,7 +180,7 @@ fun LinkHidScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     TerminalActionButton(
-                        text = "[INICIAR / ENLAZAR]",
+                        text = "[CONECTAR / ACTIVAR]",
                         filled = true,
                         modifier = Modifier.weight(1f),
                         onClick = onInitializeTransport
@@ -139,96 +194,20 @@ fun LinkHidScreen(
 
                 Text(
                     text = "ESTADO: ${snapshot.endpointLabel}" +
-                        (snapshot.lastError?.let { "\nINFO/ERR: $it" } ?: ""),
-                    color = if (snapshot.status == ConnectionStatus.ERROR) p.danger else p.textMuted,
+                        (snapshot.lastError?.let { "\nINFO: $it" } ?: ""),
+                    color = if (snapshot.status == ConnectionStatus.ERROR) p.danger else p.textPrimary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp
                 )
             }
         }
 
-        // Bluetooth HID Panel
-        if (activeTransport == TransportType.BLUETOOTH_HID) {
-            TerminalBox(title = "BLUETOOTH HID (BluetoothHidDevice)") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!hasBtPermissions) {
-                        TerminalActionButton(
-                            text = "[CONCEDER PERMISOS BLUETOOTH]",
-                            filled = true,
-                            color = p.warning,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = onRequestBtPermissions
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        TerminalActionButton(
-                            text = "VISIBLE 180s",
-                            modifier = Modifier.weight(1f),
-                            onClick = onMakeBtDiscoverable
-                        )
-                        TerminalActionButton(
-                            text = "REFRESCAR HOSTS",
-                            modifier = Modifier.weight(1f),
-                            onClick = onRefreshProbes
-                        )
-                    }
-                    Text(
-                        text = "Empareja tu PC/servidor con este teléfono y toca el host abajo para conectarlo como teclado HID:",
-                        color = p.textMuted,
-                        fontSize = 10.sp
-                    )
-                    if (bondedHosts.isEmpty()) {
-                        Text(
-                            text = "> Sin dispositivos emparejados visibles.",
-                            color = p.textMuted,
-                            fontSize = 11.sp
-                        )
-                    } else {
-                        bondedHosts.forEach { host ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(p.voidBlack)
-                                    .border(1.dp, if (host.isConnected) p.success else p.border, RoundedCornerShape(3.dp))
-                                    .padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = host.name,
-                                        color = p.textPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    )
-                                    Text(
-                                        text = host.address,
-                                        color = p.textMuted,
-                                        fontSize = 10.sp
-                                    )
-                                }
-                                TerminalActionButton(
-                                    text = if (host.isConnected) "CONECTADO" else "CONECTAR",
-                                    filled = host.isConnected,
-                                    onClick = { onConnectBtHost(host.address) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // USB Gadget Panel
         if (activeTransport == TransportType.USB_GADGET) {
-            TerminalBox(title = "USB CABLE GADGET (/dev/hidg0)") {
+            TerminalBox(title = "USB CABLE DIRECTO (/dev/hidg0)") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = usbGadgetDiagnostics.detail.ifBlank { "Pulsa SONDEAR para revisar root/ConfigFS" },
+                        text = usbGadgetDiagnostics.detail.ifBlank { "Pulsa SONDEAR HARDWARE para revisar root/ConfigFS" },
                         color = p.textPrimary,
                         fontSize = 10.sp
                     )
@@ -249,7 +228,7 @@ fun LinkHidScreen(
                         )
                     }
                     Text(
-                        text = "Nota técnica: En Android sin root ni kernel HID, el sistema bloquea la emulación USB directa en BIOS. Usa Bluetooth HID o un adaptador USB-OTG CH9329/RP2040.",
+                        text = "Tip BIOS/Formateo: Si tu teléfono no tiene root ni kernel HID, Android bloquea /dev/hidg0 por seguridad del kernel; conecta un módulo CH9329 o RP2040 por USB-OTG para inyectar en BIOS sin root.",
                         color = p.textMuted,
                         fontSize = 10.sp
                     )
@@ -259,7 +238,7 @@ fun LinkHidScreen(
 
         // USB OTG Serial Bridge Panel
         if (activeTransport == TransportType.USB_SERIAL_BRIDGE) {
-            TerminalBox(title = "PUENTE USB-OTG SERIAL -> HID (SIN ROOT)") {
+            TerminalBox(title = "USB-OTG BRIDGE (BIOS SIN ROOT)") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -283,14 +262,14 @@ fun LinkHidScreen(
                     }
 
                     TerminalActionButton(
-                        text = "ESCANEAR DISPOSITIVOS USB-OTG",
+                        text = "ESCANEAR ADAPTADOR USB-OTG",
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onRefreshProbes
                     )
 
                     if (usbSerialDevices.isEmpty()) {
                         Text(
-                            text = "> Ningún adaptador CH340/CP210x/RP2040 detectado por USB-OTG.",
+                            text = "> Enchufa el adaptador CH9329 o RP2040 por USB-OTG y se detectará automáticamente.",
                             color = p.textMuted,
                             fontSize = 10.sp
                         )
@@ -331,10 +310,71 @@ fun LinkHidScreen(
             }
         }
 
+        // Bluetooth HID Panel
+        if (activeTransport == TransportType.BLUETOOTH_HID) {
+            TerminalBox(title = "BLUETOOTH HID (TECLADO + MOUSE)") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        TerminalActionButton(
+                            text = "VISIBLE 180s",
+                            modifier = Modifier.weight(1f),
+                            onClick = onMakeBtDiscoverable
+                        )
+                        TerminalActionButton(
+                            text = "REFRESCAR HOSTS",
+                            modifier = Modifier.weight(1f),
+                            onClick = onRefreshProbes
+                        )
+                    }
+                    if (bondedHosts.isEmpty()) {
+                        Text(
+                            text = "> Sin PCs emparejados. Haz visible el teléfono y empareja desde el PC.",
+                            color = p.textMuted,
+                            fontSize = 10.sp
+                        )
+                    } else {
+                        bondedHosts.forEach { host ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(p.voidBlack)
+                                    .border(1.dp, if (host.isConnected) p.success else p.border, RoundedCornerShape(3.dp))
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = host.name,
+                                        color = p.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
+                                    Text(
+                                        text = host.address,
+                                        color = p.textMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                TerminalActionButton(
+                                    text = if (host.isConnected) "CONECTADO" else "CONECTAR",
+                                    filled = host.isConnected,
+                                    onClick = { onConnectBtHost(host.address) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Target Keyboard Layout & Timing
-        TerminalBox(title = "DISTRIBUCIÓN TECLADO PC & VELOCIDAD") {
+        TerminalBox(title = "KEYMAP DEL PC & VELOCIDAD") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("KEYMAP DEL PC OBJETIVO (crítico para \\ / @ { } |):", color = p.textMuted, fontSize = 10.sp)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -349,7 +389,6 @@ fun LinkHidScreen(
                 }
 
                 Spacer(Modifier.height(2.dp))
-                Text("CADENCIA DE TECLEO HID:", color = p.textMuted, fontSize = 10.sp)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)

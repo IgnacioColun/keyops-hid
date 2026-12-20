@@ -46,13 +46,22 @@ class HidCoordinator(private val appContext: Context) {
     val simulatorTransport = SimulatorHidTransport()
     val bluetoothTransport = BluetoothHidTransport(appContext, ::appendLog)
     val usbGadgetTransport = UsbGadgetHidTransport(::appendLog)
-    val usbSerialTransport = UsbSerialBridgeTransport(appContext, ::appendLog)
+    val usbSerialTransport: UsbSerialBridgeTransport = UsbSerialBridgeTransport(
+        context = appContext,
+        onLog = ::appendLog,
+        onUsbAttached = { deviceId ->
+            scope.launch {
+                selectTransport(TransportType.USB_SERIAL_BRIDGE)
+                usbSerialTransport.connectDevice(deviceId)
+            }
+        }
+    )
 
-    private val _activeTransportType = MutableStateFlow(TransportType.BLUETOOTH_HID)
+    private val _activeTransportType = MutableStateFlow(TransportType.USB_GADGET)
     val activeTransportType: StateFlow<TransportType> = _activeTransportType.asStateFlow()
 
     private val _transportSnapshot = MutableStateFlow(
-        TransportSnapshot(TransportType.BLUETOOTH_HID, ConnectionStatus.DISCONNECTED, "Sin inicializar")
+        TransportSnapshot(TransportType.USB_GADGET, ConnectionStatus.DISCONNECTED, "USB sin inicializar")
     )
     val transportSnapshot: StateFlow<TransportSnapshot> = _transportSnapshot.asStateFlow()
 
@@ -79,8 +88,28 @@ class HidCoordinator(private val appContext: Context) {
     private var injectionJob: Job? = null
 
     init {
-        appendLog("KERNEL", "KeyOps HID Engine inicializado (Boot Keyboard 8B)", LogSeverity.INFO)
-        observeActiveTransport(TransportType.BLUETOOTH_HID)
+        appendLog("KERNEL", "GhostKey HID Engine listo (Teclado + Mouse HID)", LogSeverity.INFO)
+        observeActiveTransport(TransportType.USB_GADGET)
+    }
+
+    fun autoSelectUsbPriority(fallbackPreferred: TransportType) {
+        scope.launch {
+            usbGadgetTransport.probeDiagnostics()
+            val usbDevices = usbSerialTransport.scanDevices()
+            when {
+                usbGadgetTransport.isHidg0Present() -> {
+                    selectTransport(TransportType.USB_GADGET)
+                    usbGadgetTransport.initialize()
+                }
+                usbDevices.isNotEmpty() -> {
+                    selectTransport(TransportType.USB_SERIAL_BRIDGE)
+                    usbSerialTransport.connectDevice(usbDevices.first().deviceId)
+                }
+                else -> {
+                    selectTransport(fallbackPreferred)
+                }
+            }
+        }
     }
 
     private fun transportFor(type: TransportType): HidTransport = when (type) {
@@ -293,11 +322,7 @@ class HidCoordinator(private val appContext: Context) {
 
     fun sendQuickLine(line: String, appendEnter: Boolean = true) {
         if (line.isEmpty()) return
-        val transport = transportFor(_activeTransportType.value)
-        if (transport.state.value.status != ConnectionStatus.CONNECTED) {
-            appendLog("TTY", "Sin host conectado: cambia a SIM o enlaza BT/USB", LogSeverity.WARN)
-            return
-        }
+        val transport = connectedTransportOrWarn() ?: return
         val layout = _keyboardLayout.value
         val speed = _speedProfile.value
         val strokes = KeyboardLayoutEngine.encodeText(line, layout).toMutableList()
@@ -309,7 +334,76 @@ class HidCoordinator(private val appContext: Context) {
             for (s in strokes) {
                 if (!sendSingleStroke(transport, s, speed, null)) return@launch
             }
-            appendLog(transport.type.code, "TTY >> $line${if (appendEnter) " [↵]" else ""}", LogSeverity.TX)
+            appendLog(transport.type.code, "$ $line", LogSeverity.TX)
+        }
+    }
+
+    fun injectClipboardText(rawText: String, appendEnter: Boolean = false) {
+        if (rawText.isBlank()) {
+            appendLog("CLIP", "Portapapeles vacío", LogSeverity.WARN)
+            return
+        }
+        val transport = connectedTransportOrWarn() ?: return
+        val layout = _keyboardLayout.value
+        val speed = _speedProfile.value
+        val normalized = rawText.replace("\r\n", "\n")
+        val strokes = KeyboardLayoutEngine.encodeText(normalized, layout).toMutableList()
+        if (appendEnter) {
+            strokes += HidKeyStroke(HidKeyCodes.MOD_NONE, HidKeyCodes.KEY_ENTER)
+        }
+        if (strokes.isEmpty()) return
+
+        injectionJob?.cancel()
+        injectionJob = scope.launch {
+            _progress.value = InjectionProgress(
+                isInjecting = true,
+                scriptName = "CLIPBOARD",
+                currentStep = 0,
+                totalSteps = strokes.size,
+                currentPreview = normalized.take(28)
+            )
+            try {
+                strokes.forEachIndexed { idx, s ->
+                    if (!sendSingleStroke(transport, s, speed, null)) {
+                        throw CancellationException("Clipboard write error")
+                    }
+                    _progress.value = _progress.value.copy(currentStep = idx + 1)
+                }
+                appendLog(transport.type.code, "CLIP >> ${normalized.take(64)}", LogSeverity.TX)
+            } catch (_: CancellationException) {
+                runCatching { transport.releaseAll() }
+            } finally {
+                _progress.value = InjectionProgress()
+            }
+        }
+    }
+
+    fun sendMouseMove(dx: Int, dy: Int, wheel: Int = 0, buttons: Int = 0) {
+        val transport = connectedTransportOrWarn() ?: return
+        if (dx == 0 && dy == 0 && wheel == 0 && buttons == 0) return
+        val report = HidDescriptors.buildMouseReport(buttons, dx, dy, wheel)
+        scope.launch {
+            transport.sendMouseReport(report)
+        }
+    }
+
+    fun sendMouseClick(buttonMask: Int) {
+        val transport = connectedTransportOrWarn() ?: return
+        scope.launch {
+            val press = HidDescriptors.buildMouseReport(buttonMask, 0, 0, 0)
+            val release = HidDescriptors.buildMouseReport(0, 0, 0, 0)
+            if (transport.sendMouseReport(press)) {
+                delay(28L)
+                transport.sendMouseReport(release)
+                val label = when (buttonMask) {
+                    1 -> "L-CLICK"
+                    2 -> "R-CLICK"
+                    else -> "M-CLICK"
+                }
+                appendLog(transport.type.code, "MOUSE >> [$label]", LogSeverity.TX)
+            } else {
+                appendLog(transport.type.code, "Mouse no disponible en este enlace", LogSeverity.WARN)
+            }
         }
     }
 

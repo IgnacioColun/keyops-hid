@@ -24,7 +24,7 @@ data class UserPreferences(
     val themeMode: TerminalThemeMode = TerminalThemeMode.MATRIX_GREEN,
     val keyboardLayout: KeyboardLayout = KeyboardLayout.ES_LATAM,
     val speedProfile: SpeedProfile = SpeedProfile.FAST,
-    val preferredTransport: TransportType = TransportType.BLUETOOTH_HID,
+    val preferredTransport: TransportType = TransportType.USB_GADGET,
     val hexTraceEnabled: Boolean = true
 )
 

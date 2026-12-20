@@ -69,7 +69,7 @@ class HidForegroundService : Service() {
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("KeyOps HID Terminal")
+            .setContentTitle("GhostKey HID")
             .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)

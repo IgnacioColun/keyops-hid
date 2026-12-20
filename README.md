@@ -1,89 +1,47 @@
-# KeyOps HID — Terminal de Emergencia & Inyector de Comandos (USB / Bluetooth)
+# GhostKey HID — Terminal de Emergencia, Teclado Hacker & Touchpad USB/BT
 
-**KeyOps HID** convierte un teléfono Android (9.0+) en un **teclado físico HID programable** diseñado para técnicos de soporte, administradores de sistemas e ingenieros de campo.
-
-Conecta el teléfono al equipo objetivo por **Bluetooth HID** o **USB**, selecciona un comando o macro de tu biblioteca y la app lo escribe automáticamente a máxima velocidad en pantallas de **Windows OOBE, BIOS/UEFI, WinRE (CMD), PowerShell o consola Linux**.
+**GhostKey** convierte tu teléfono Android (9.0+) en un **teclado físico y touchpad HID programable** diseñado para formatear PCs, entrar a BIOS/UEFI, reparar arranques WinRE, saltar OOBE de Windows 11 y administrar sistemas Linux/Windows.
 
 ---
 
-## Descargar e Instalar la APK desde GitHub
+## Descarga Directa (APK)
 
-1. Ve a la pestaña **[Releases](../../releases)** de este repositorio.
-2. Descarga `KeyOps-HID-vX.Y.Z-release.apk` directamente desde tu teléfono Android.
-3. Abre el archivo APK y habilita *"Instalar aplicaciones desconocidas"* si Android lo solicita.
+- **Última APK (enlace directo permanente)**: https://github.com/IgnacioColun/keyops-hid/releases/latest/download/GhostKey-latest-release.apk
+- **Todas las versiones**: https://github.com/IgnacioColun/keyops-hid/releases
 
-> Cada push a `main` también genera APKs de prueba en **Actions → Artifacts**, y cada tag `v*` (por ejemplo `v1.0.0`, `v1.1.0`) publica automáticamente una nueva **GitHub Release** con su APK versionada.
+> En tu teléfono Android, abre el enlace directo, descarga `GhostKey-latest-release.apk` e instala habilitando *"Instalar apps desconocidas"* si Android lo solicita. Al abrir la app por primera vez te pedirá los permisos necesarios automáticamente.
 
 ---
 
-## Modos de Conexión HID Soportados
+## Modos USB y Bluetooth (Prioridad USB)
 
-| Transporte | Requisitos en el Teléfono | ¿Funciona en BIOS / WinRE? | Uso Recomendado |
+GhostKey prioriza **USB automáticamente** al abrirse si detecta cable/gadget listo:
+
+| Modo | Requisitos | BIOS / Formateo PC | Características |
 | :--- | :--- | :--- | :--- |
-| **Bluetooth HID (`BluetoothHidDevice`)** | **Sin root** (Android 9+) | No (salvo BIOS con BT nativo) | Windows ya iniciado, servidores Linux con BT, laptops emparejadas |
-| **USB Gadget (`/dev/hidg0`)** | **Root + Kernel HID** (`CONFIG_USB_CONFIGFS_F_HID`) | **Sí** (cable USB directo) | BIOS/UEFI, OOBE, WinRE, GRUB en teléfonos rooteados (NetHunter / Magisk HID) |
-| **USB-OTG Serial Bridge (`CH9329` / `RP2040`)** | **Sin root** (cable USB-OTG + adaptador CH9329 o RP2040/ESP32-S3) | **Sí** (hardware USB HID real) | Cualquier teléfono estándar sin root frente a BIOS/UEFI/OOBE |
-| **Simulador Local (`SIM`)** | Ninguno | Dry-Run | Verificar macros, keymaps y tramas hexadecimales antes de inyectar |
+| **USB Gadget (`/dev/hidg0` + `/dev/hidg1`)** | Teléfono con **Root + Kernel HID** | **Sí** (cable USB directo) | Teclado Boot + Mouse USB nativo en BIOS, Windows Setup, WinRE, GRUB |
+| **USB-OTG Bridge (`CH9329` / `RP2040`)** | **Sin root** (cable USB-OTG + módulo CH9329 o RP2040/ESP32-S3) | **Sí** (hardware USB HID real) | Autodetecta al enchufar el OTG; teclado + mouse en cualquier PC/BIOS sin root |
+| **Bluetooth HID (`BluetoothHidDevice`)** | **Sin root** (Android 9+) | No en BIOS tradicional | Combo Teclado + Touchpad Bluetooth nativo para Windows/Linux/macOS |
+| **Simulador (`SIM`)** | Ninguno | Dry-Run | Prueba comandos, teclas y macros en pantalla sin conectar ningún PC |
 
 ---
 
-## Arquitectura Técnica
+## Qué Puedes Hacer Frente a un PC Recién Formateado
 
-- **Stack**: Kotlin, Jetpack Compose + Material 3, Coroutines, Kotlinx Serialization.
-- **Descriptores Boot Keyboard HID 1.11**: Reportes de 8 bytes estándar (`6-key rollover` + máscara de modificadores `Ctrl/Shift/Alt/GUI/AltGr` + lectura de LEDs `CapsLock/NumLock`).
-- **Motor Multi-Keymap (`KeyboardLayoutEngine`)**: Traducción exacta de códigos de escaneo USB HID según el idioma configurado en el PC objetivo:
-  - `EN-US` (English QWERTY)
-  - `ES-LA` (Español Latinoamérica — maneja `AltGr+'` para `\`, `AltGr+Q` para `@`, vocales acentuadas, etc.)
-  - `ES-ES` (Español España — maneja `AltGr+º` para `\`, `AltGr+2` para `@`, teclas muertas)
-- **Interfaz Terminal Hacker Adaptativa**:
-  - **3 Temas cambiables en vivo**: `Verde Matrix`, `Cian Cyber`, `Ámbar Retro`.
-  - **Modo Vertical (Portrait)**: Navegación de 4 módulos (`COMANDOS`, `TERMINAL TTY`, `ENLACE HID`, `CONSOLA IO`) + barra de telemetría inferior.
-  - **Modo Horizontal (Landscape)**: Estación **Dual-Pane** con la biblioteca/configuración a la izquierda y el inspector de código + monitor TTY en vivo + prompt instantáneo + teclas de emergencia a la derecha.
-- **Kill-Switch de Emergencia (`ABORTAR`)**: Cancela inmediatamente la inyección en curso y transmite un paquete HID `0x00` de liberación para evitar teclas trabadas.
-
----
-
-## Sintaxis de Macros (Compatible con DuckyScript)
-
-En el modo `MACRO`, puedes escribir secuencias automatizadas línea por línea:
-
-```text
-REM Abrir CMD en pantalla OOBE de Windows 11 y activar cuenta local
-SHIFT F10
-DELAY 900
-STRINGLN oobe\bypassnro
-```
-
-Directivas disponibles:
-- `REM ...` o `# ...` — Comentario.
-- `DELAY <ms>` / `DEFAULT_DELAY <ms>` — Pausas en milisegundos.
-- `STRING <texto>` / `STRINGLN <texto>` — Escribe texto (con o sin `Enter` final).
-- Combos y teclas especiales: `SHIFT F10`, `GUI r`, `CTRL+ALT+DELETE`, `CTRL+SHIFT+ESC`, `CTRL+SHIFT+ENTER`, `ALT+F4`, `ALT+PRINTSCREEN r`, `F1`..`F12`, `ENTER`, `TAB`, `ESC`, `UP`/`DOWN`/`LEFT`/`RIGHT`.
-- `REPEAT <n>` — Repite la instrucción anterior `n` veces (ideal para ráfagas `F2`/`DEL` en arranque BIOS).
+- **Teclado Hacker Completo + Touchpad HID**:
+  - Modificadores con retención: `CTRL`, `ALT`, `SHIFT`, `WIN`, `ALTGR`
+  - Capas: `QWERTY`, símbolos `!@#`, teclas `F1-F12` + combos (`SHIFT+F10`, `WIN+R`, `CTRL+ALT+DEL`), **`MOUSE` (Touchpad táctil + clic izq/der + scroll)** y pad **`MACROS`**
+- **Pegar del Teléfono al PC (`CLIP`)**: Copia contraseñas largas, claves Wi-Fi, claves BitLocker o comandos en tu teléfono y pulsa `CLIP` para escribirlos automáticamente en el PC.
+- **Toolkit de Formateo & Rescate Precargado**:
+  - Bypass TPM / RAM / SecureBoot en el instalador de Windows 11 (`LabConfig`)
+  - OOBE `bypassnro` y `ms-cxh:localonly` para crear cuenta local sin internet
+  - `diskpart` listar discos/volúmenes, `bootrec` WinRE, `DISM + SFC`
+  - Post-formateo Windows 11 (mostrar extensiones, menú clásico, plan máximo rendimiento, instalación silenciosa con `winget`)
+  - Redes & Auditoría (reset TCP/IP, perfiles Wi-Fi y claves guardadas, puertos en escucha, clave OEM BIOS MSDM, `slmgr /dlv`, Linux `journalctl` / `SysRq REISUB`)
+- **Multi-Keymap (`ES-LA`, `ES-ES`, `EN-US`)** y **Temas (`Verde`, `Cian`, `Ámbar`) sobre fondo negro y letras blancas**.
 
 ---
 
-## Firmware Puente Opcional (Sin Root para BIOS)
+## Firmware Puente Opcional (USB-OTG sin Root)
 
-Si tu teléfono no tiene root y deseas inyectar teclas por cable en BIOS/UEFI/OOBE, en [`extras/rp2040_hid_bridge/keyops_bridge.ino`](extras/rp2040_hid_bridge/keyops_bridge.ino) se incluye el sketch para **RP2040 / Arduino Pro Micro / ESP32-S3**, o bien puedes conectar un módulo económico **CH9329** por USB-OTG.
-
----
-
-## Compilación Local & Publicación de Versiones
-
-```bash
-# Ejecutar pruebas unitarias
-./gradlew testDebugUnitTest
-
-# Compilar APKs Debug y Release
-./gradlew assembleDebug assembleRelease
-```
-
-Para liberar una nueva versión descargable desde GitHub Releases:
-
-```bash
-git tag v1.0.1
-git push origin v1.0.1
-```
-
-> **Nota de firma de APK (Opcional)**: Por defecto, el workflow firma la APK de release con clave debug para que puedas descargarla e instalarla inmediatamente. Si deseas mantener la misma firma entre todas las versiones futuras sin desinstalar la app, agrega en **Settings → Secrets and variables → Actions** los secretos `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASS`.
+En [`extras/rp2040_hid_bridge/keyops_bridge.ino`](extras/rp2040_hid_bridge/keyops_bridge.ino) se incluye el firmware para **RP2040 / Arduino Pro Micro / ESP32-S3** con soporte de **Teclado + Mouse HID**, o puedes usar cualquier adaptador económico **CH9329**.

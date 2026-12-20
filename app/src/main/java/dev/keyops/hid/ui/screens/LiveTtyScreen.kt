@@ -1,5 +1,6 @@
 package dev.keyops.hid.ui.screens
 
+import android.content.ClipboardManager
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -52,8 +54,7 @@ import dev.keyops.hid.ui.components.HackerKeyboard
 import dev.keyops.hid.ui.theme.LocalTerminalPalette
 
 /**
- * Clean, distraction-free Terminal + Hacker Keyboard workspace.
- * Works identically in Portrait and Landscape with crisp white monospace output on black.
+ * Clean, distraction-free Terminal + Hacker Keyboard + Touchpad Mouse workspace.
  */
 @Composable
 fun LiveTtyScreen(
@@ -66,15 +67,19 @@ fun LiveTtyScreen(
     isCompactLandscape: Boolean,
     onQuickInputChange: (String) -> Unit,
     onSendLine: (appendEnter: Boolean) -> Unit,
+    onInjectClipboard: (String) -> Unit,
     onSelectLayer: (HackerKeyLayer) -> Unit,
     onToggleModifier: (Int) -> Unit,
     onVirtualCharPress: (Char) -> Unit,
     onVirtualKeyPress: (String, Int) -> Unit,
     onSendCombo: (label: String, mod: Int, keyCode: Int) -> Unit,
+    onMouseMove: (dx: Int, dy: Int, wheel: Int) -> Unit,
+    onMouseClick: (buttonMask: Int) -> Unit,
     onInjectScript: (ScriptEntry) -> Unit,
     onOpenAllCommands: () -> Unit
 ) {
     val p = LocalTerminalPalette.current
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     val pulse = rememberInfiniteTransition(label = "ttyCursor")
     val cursorAlpha by pulse.animateFloat(
@@ -87,7 +92,7 @@ fun LiveTtyScreen(
     val quickMacros = remember(scripts) {
         val favs = scripts.filter { it.favorite }
         val rest = scripts.filterNot { it.favorite }
-        (favs + rest).take(12)
+        (favs + rest).take(14)
     }
 
     LaunchedEffect(logs.size, liveEchoBuffer) {
@@ -126,14 +131,13 @@ fun LiveTtyScreen(
                 )
             }
 
-            // Live keyboard buffer line
             item(key = "live_echo") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
                     Text(
-                        text = "root@pc:~$ ",
+                        text = "ghostkey@pc:~$ ",
                         color = p.accent,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -156,7 +160,7 @@ fun LiveTtyScreen(
             }
         }
 
-        // 2. Slim Command Prompt Line (optional paste/direct command send)
+        // 2. Slim Command Prompt Line + 1-Tap Clipboard-to-PC Injector
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -176,7 +180,7 @@ fun LiveTtyScreen(
             Box(modifier = Modifier.weight(1f)) {
                 if (quickInput.isEmpty()) {
                     Text(
-                        text = "pegar o escribir línea rápida...",
+                        text = "escribir comando o pegar con CLIP...",
                         color = p.textMuted,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
@@ -199,6 +203,26 @@ fun LiveTtyScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(p.voidBlack)
+                    .border(1.dp, p.border, RoundedCornerShape(3.dp))
+                    .clickable {
+                        val cm = context.getSystemService(ClipboardManager::class.java)
+                        val text = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                        onInjectClipboard(text)
+                    }
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "CLIP",
+                    color = p.textPrimary,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp
+                )
+            }
             if (quickInput.isNotBlank()) {
                 Box(
                     modifier = Modifier
@@ -218,7 +242,7 @@ fun LiveTtyScreen(
             }
         }
 
-        // 3. Single-Row Quick Macros Bar (1 tap inject for Net / OOBE / PS / Linux / BIOS)
+        // 3. Single-Row Quick Macros Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -265,7 +289,7 @@ fun LiveTtyScreen(
             }
         }
 
-        // 4. Authentic Hacker On-Screen Keyboard
+        // 4. Authentic Hacker On-Screen Keyboard + Mouse Touchpad
         HackerKeyboard(
             layer = keyboardLayer,
             latchedModifiers = latchedModifiers,
@@ -276,6 +300,8 @@ fun LiveTtyScreen(
             onCharPress = onVirtualCharPress,
             onKeyPress = onVirtualKeyPress,
             onComboPress = onSendCombo,
+            onMouseMove = onMouseMove,
+            onMouseClick = onMouseClick,
             onInjectScript = onInjectScript
         )
     }

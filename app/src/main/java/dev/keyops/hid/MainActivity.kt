@@ -4,8 +4,10 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,7 +31,7 @@ class MainActivity : ComponentActivity() {
         if (allGranted) {
             viewModel.onBluetoothPermissionsGranted()
         } else {
-            viewModel.logWarning("BT-PERM", "Permisos Bluetooth denegados por el usuario")
+            viewModel.logWarning("PERMISOS", "Algunos permisos fueron omitidos; puedes activarlos en [HID] o Ajustes.")
         }
     }
 
@@ -44,19 +46,26 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         viewModel.refreshHardwareProbes()
 
+        val prefs = getSharedPreferences("ghostkey_boot", MODE_PRIVATE)
+        if (!prefs.getBoolean("initial_perms_requested", false)) {
+            prefs.edit().putBoolean("initial_perms_requested", true).apply()
+            requestAllMissingPermissions(silentIfEmpty = true)
+        }
+
         setContent {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             KeyOpsTerminalTheme(mode = themeMode) {
                 KeyOpsRootScreen(
                     viewModel = viewModel,
-                    onRequestBluetoothPermissions = ::requestBluetoothPermissions,
-                    onMakeBluetoothDiscoverable = ::makeBluetoothDiscoverable
+                    onRequestBluetoothPermissions = { requestAllMissingPermissions(silentIfEmpty = false) },
+                    onMakeBluetoothDiscoverable = ::makeBluetoothDiscoverable,
+                    onOpenAppSettings = ::openAppPermissionSettings
                 )
             }
         }
     }
 
-    private fun requestBluetoothPermissions() {
+    private fun requestAllMissingPermissions(silentIfEmpty: Boolean) {
         val needed = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 add(Manifest.permission.BLUETOOTH_CONNECT)
@@ -71,7 +80,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (needed.isEmpty()) {
-            viewModel.onBluetoothPermissionsGranted()
+            if (!silentIfEmpty) viewModel.onBluetoothPermissionsGranted()
         } else {
             btPermissionLauncher.launch(needed.toTypedArray())
         }
@@ -84,7 +93,7 @@ class MainActivity : ComponentActivity() {
                 Manifest.permission.BLUETOOTH_ADVERTISE
             ) == PackageManager.PERMISSION_GRANTED
             if (!hasAdv) {
-                requestBluetoothPermissions()
+                requestAllMissingPermissions(silentIfEmpty = false)
                 return
             }
         }
@@ -96,5 +105,12 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             viewModel.logWarning("BT-HID", "No se pudo abrir modo visible Bluetooth: ${it.message}")
         }
+    }
+
+    private fun openAppPermissionSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
+        }
+        runCatching { startActivity(intent) }
     }
 }

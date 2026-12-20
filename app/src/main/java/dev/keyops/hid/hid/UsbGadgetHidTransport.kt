@@ -15,10 +15,10 @@ import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 
 /**
- * Direct USB Cable Keyboard Gadget (/dev/hidg0) for rooted Android devices
- * with kernel CONFIG_USB_CONFIGFS_F_HID (e.g. Kali NetHunter, custom kernels, Magisk HID modules).
+ * Direct USB Cable Keyboard + Mouse Gadget (/dev/hidg0 + optional /dev/hidg1)
+ * for rooted Android devices with kernel CONFIG_USB_CONFIGFS_F_HID.
  *
- * Works inside BIOS/UEFI, Windows Recovery (WinRE), GRUB, and OOBE without drivers.
+ * Works inside BIOS/UEFI, Windows Setup, WinRE, GRUB, and OOBE over standard USB cable.
  */
 class UsbGadgetHidTransport(
     private val onLog: (source: String, msg: String, severity: LogSeverity) -> Unit
@@ -42,30 +42,38 @@ class UsbGadgetHidTransport(
     private var directStream: FileOutputStream? = null
 
     @Volatile
+    private var mouseStream: FileOutputStream? = null
+
+    @Volatile
     private var suProcess: Process? = null
 
     @Volatile
     private var suStdin: OutputStream? = null
 
+    fun isHidg0Present(): Boolean = File("/dev/hidg0").exists()
+
     suspend fun probeDiagnostics(): UsbGadgetDiagnostics = withContext(Dispatchers.IO) {
         val hidgFile = File("/dev/hidg0")
+        val hidg1File = File("/dev/hidg1")
         val hidgExists = hidgFile.exists()
         val hidgWritable = hidgFile.canWrite()
-        val configFsExists = File("/config/usb_gadget").exists()
+        val configFsExists = File("/config/usb_gadget").exists() ||
+            File("/sys/kernel/config/usb_gadget").exists()
         val udc = runCommandQuick(arrayOf("getprop", "sys.usb.controller")).trim()
         val suResult = runSuCommand("id", timeoutMs = 2500L)
         val hasSu = suResult.first == 0 && suResult.second.contains("uid=0")
 
         val detail = buildString {
-            append(if (hasSu) "ROOT: OK" else "ROOT: NO DETECTADO")
+            append(if (hasSu) "ROOT: OK" else "ROOT: NO")
             append(" | /dev/hidg0: ")
             append(
                 when {
-                    hidgWritable -> "LISTO (RW)"
-                    hidgExists -> "EXISTE (requiere chmod/su)"
+                    hidgWritable -> "LISTO"
+                    hidgExists -> "EXISTE (chmod)"
                     else -> "AUSENTE"
                 }
             )
+            if (hidg1File.exists()) append(" | Mouse(/dev/hidg1): SI")
             append(" | ConfigFS: ")
             append(if (configFsExists) "SI" else "NO")
             if (udc.isNotBlank()) append(" | UDC: $udc")
@@ -84,41 +92,77 @@ class UsbGadgetHidTransport(
     }
 
     /**
-     * Attempts to mount an 8-byte Boot Keyboard HID gadget via Linux USB ConfigFS using root.
+     * Attempts to mount an 8-byte Boot Keyboard (/dev/hidg0) and optional 4-byte Mouse (/dev/hidg1)
+     * via Linux USB ConfigFS using root. Supports both /config/usb_gadget and /sys/kernel/config/usb_gadget.
      */
     suspend fun setupConfigFsGadget(): Boolean = withContext(Dispatchers.IO) {
-        onLog("USB-HID", "Configurando USB ConfigFS Boot Keyboard via su...", LogSeverity.INFO)
-        val descHexEscaped = HidDescriptors.USB_BOOT_KEYBOARD_DESCRIPTOR
+        onLog("USB-HID", "Configurando USB ConfigFS Boot Keyboard+Mouse via su...", LogSeverity.INFO)
+        val kbDescHex = HidDescriptors.USB_BOOT_KEYBOARD_DESCRIPTOR
+            .joinToString("") { "\\x%02x".format(it) }
+        val msDescHex = HidDescriptors.USB_MOUSE_DESCRIPTOR
             .joinToString("") { "\\x%02x".format(it) }
 
         val script = """
             set -e
-            G=/config/usb_gadget/g1
+            BASE=""
+            if [ -d /config/usb_gadget ]; then
+                BASE=/config/usb_gadget
+            elif [ -d /sys/kernel/config/usb_gadget ]; then
+                BASE=/sys/kernel/config/usb_gadget
+            else
+                mkdir -p /config 2>/dev/null || true
+                mount -t configfs none /config 2>/dev/null || true
+                if [ -d /config/usb_gadget ]; then BASE=/config/usb_gadget; fi
+            fi
+            if [ -z "${'$'}BASE" ]; then
+                echo "NO_CONFIGFS_PATH"
+                exit 2
+            fi
+            G=${'$'}BASE/g1
             if [ ! -d "${'$'}G" ]; then
-                G=$(ls -d /config/usb_gadget/* 2>/dev/null | head -n 1)
+                G=$(ls -d "${'$'}BASE/"* 2>/dev/null | head -n 1)
             fi
             if [ -z "${'$'}G" ] || [ ! -d "${'$'}G" ]; then
-                echo "NO_CONFIGFS_GADGET"
-                exit 2
+                G=${'$'}BASE/g1
+                mkdir -p "${'$'}G/strings/0x409" "${'$'}G/configs/b.1/strings/0x409"
+                echo 0x1d6b > "${'$'}G/idVendor"
+                echo 0x0104 > "${'$'}G/idProduct"
+                echo "GhostKey" > "${'$'}G/strings/0x409/manufacturer"
+                echo "GhostKey USB HID" > "${'$'}G/strings/0x409/product"
+                echo "GK0001" > "${'$'}G/strings/0x409/serialnumber"
             fi
             mkdir -p "${'$'}G/functions/hid.usb0"
             echo 1 > "${'$'}G/functions/hid.usb0/protocol"
             echo 1 > "${'$'}G/functions/hid.usb0/subclass"
             echo 8 > "${'$'}G/functions/hid.usb0/report_length"
-            printf '$descHexEscaped' > "${'$'}G/functions/hid.usb0/report_desc"
+            printf '$kbDescHex' > "${'$'}G/functions/hid.usb0/report_desc"
+
             CFG=$(ls -d "${'$'}G/configs/"* 2>/dev/null | head -n 1)
             if [ -z "${'$'}CFG" ]; then
                 mkdir -p "${'$'}G/configs/b.1"
                 CFG="${'$'}G/configs/b.1"
             fi
             ln -sf "${'$'}G/functions/hid.usb0" "${'$'}CFG/hid.usb0"
+
+            # Optional secondary HID mouse endpoint (non-fatal if kernel limits HID count)
+            if mkdir -p "${'$'}G/functions/hid.usb1" 2>/dev/null; then
+                echo 2 > "${'$'}G/functions/hid.usb1/protocol" 2>/dev/null || true
+                echo 1 > "${'$'}G/functions/hid.usb1/subclass" 2>/dev/null || true
+                echo 4 > "${'$'}G/functions/hid.usb1/report_length" 2>/dev/null || true
+                printf '$msDescHex' > "${'$'}G/functions/hid.usb1/report_desc" 2>/dev/null || true
+                ln -sf "${'$'}G/functions/hid.usb1" "${'$'}CFG/hid.usb1" 2>/dev/null || true
+            fi
+
             UDC=$(getprop sys.usb.controller)
+            if [ -z "${'$'}UDC" ]; then
+                UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+            fi
             if [ -n "${'$'}UDC" ]; then
                 echo "" > "${'$'}G/UDC" 2>/dev/null || true
                 echo "${'$'}UDC" > "${'$'}G/UDC"
             fi
-            chmod 666 /dev/hidg0 2>/dev/null || true
-            ls -l /dev/hidg0
+            chmod 666 /dev/hidg* 2>/dev/null || true
+            ls -l /dev/hidg*
         """.trimIndent()
 
         val (code, output) = runSuCommand(script, timeoutMs = 6000L)
@@ -129,7 +173,7 @@ class UsbGadgetHidTransport(
         } else {
             onLog(
                 "USB-HID",
-                "Fallo al montar ConfigFS HID (code=$code): ${output.ifBlank { "Kernel sin CONFIG_USB_CONFIGFS_F_HID o sin root" }}",
+                "Fallo ConfigFS HID (code=$code): ${output.ifBlank { "Kernel sin CONFIG_USB_CONFIGFS_F_HID o sin root" }}",
                 LogSeverity.ERROR
             )
             probeDiagnostics()
@@ -146,6 +190,7 @@ class UsbGadgetHidTransport(
 
         val diag = probeDiagnostics()
         val hidgFile = File("/dev/hidg0")
+        val hidg1File = File("/dev/hidg1")
 
         if (!hidgFile.exists()) {
             if (diag.hasSu && diag.configFsExists) {
@@ -161,9 +206,9 @@ class UsbGadgetHidTransport(
                 }
             } else {
                 val reason = if (!diag.hasSu) {
-                    "Requiere teléfono con root + kernel HID (usa Bluetooth HID o USB-OTG Bridge)"
+                    "USB directo requiere root+kernel HID. Sin root usa puente USB-OTG (CH9329/RP2040) o Bluetooth."
                 } else {
-                    "No existe /dev/hidg0 ni ConfigFS HID en este kernel"
+                    "No existe /dev/hidg0 ni ConfigFS HID en este kernel."
                 }
                 _state.value = TransportSnapshot(
                     type = TransportType.USB_GADGET,
@@ -177,21 +222,26 @@ class UsbGadgetHidTransport(
         }
 
         if (!hidgFile.canWrite() && diag.hasSu) {
-            runSuCommand("chmod 666 /dev/hidg0", timeoutMs = 2500L)
+            runSuCommand("chmod 666 /dev/hidg*", timeoutMs = 2500L)
+        }
+
+        if (hidg1File.exists() && hidg1File.canWrite()) {
+            runCatching { mouseStream = FileOutputStream(hidg1File) }
         }
 
         if (hidgFile.canWrite()) {
             try {
                 directStream = FileOutputStream(hidgFile)
+                val mouseTag = if (mouseStream != null) " + Mouse" else ""
                 _state.value = TransportSnapshot(
                     type = TransportType.USB_GADGET,
                     status = ConnectionStatus.CONNECTED,
-                    endpointLabel = "/dev/hidg0 (Direct IO)"
+                    endpointLabel = "/dev/hidg0$mouseTag"
                 )
-                onLog("USB-HID", "Canal directo abierto en /dev/hidg0", LogSeverity.SUCCESS)
+                onLog("USB-HID", "USB Gadget activo (/dev/hidg0$mouseTag)", LogSeverity.SUCCESS)
                 return@withContext true
             } catch (e: Exception) {
-                onLog("USB-HID", "Fallo IO directo, intentando pipe su: ${e.message}", LogSeverity.WARN)
+                onLog("USB-HID", "Fallo IO directo, intentando root pipe: ${e.message}", LogSeverity.WARN)
             }
         }
 
@@ -255,23 +305,28 @@ class UsbGadgetHidTransport(
         }
     }
 
-    override fun disconnect() {
+    override suspend fun sendMouseReport(report4Bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val ms = mouseStream ?: return@withContext false
         try {
-            directStream?.close()
+            ms.write(report4Bytes)
+            ms.flush()
+            true
         } catch (_: Exception) {
+            false
         }
+    }
+
+    override fun disconnect() {
+        runCatching { directStream?.close() }
         directStream = null
 
-        try {
-            suStdin?.close()
-        } catch (_: Exception) {
-        }
+        runCatching { mouseStream?.close() }
+        mouseStream = null
+
+        runCatching { suStdin?.close() }
         suStdin = null
 
-        try {
-            suProcess?.destroy()
-        } catch (_: Exception) {
-        }
+        runCatching { suProcess?.destroy() }
         suProcess = null
 
         _state.value = TransportSnapshot(

@@ -105,7 +105,7 @@ fun TacticalTopBar(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "keyops",
+                    text = "ghostkey",
                     color = p.textPrimary,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,

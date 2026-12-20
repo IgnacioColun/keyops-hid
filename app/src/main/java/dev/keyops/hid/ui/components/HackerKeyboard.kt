@@ -3,6 +3,7 @@ package dev.keyops.hid.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +42,7 @@ import dev.keyops.hid.model.ScriptCategory
 import dev.keyops.hid.model.ScriptEntry
 import dev.keyops.hid.ui.HackerKeyLayer
 import dev.keyops.hid.ui.theme.LocalTerminalPalette
+import kotlin.math.roundToInt
 
 /**
  * Tactile Hacker On-Screen Keyboard with sticky hardware modifiers (CTRL, ALT, SHIFT, WIN, ALTGR),
@@ -56,6 +59,8 @@ fun HackerKeyboard(
     onCharPress: (Char) -> Unit,
     onKeyPress: (label: String, keyCode: Int) -> Unit,
     onComboPress: (label: String, modMask: Int, keyCode: Int) -> Unit,
+    onMouseMove: (dx: Int, dy: Int, wheel: Int) -> Unit,
+    onMouseClick: (buttonMask: Int) -> Unit,
     onInjectScript: (ScriptEntry) -> Unit
 ) {
     val p = LocalTerminalPalette.current
@@ -161,6 +166,12 @@ fun HackerKeyboard(
                 keyHeight = keyH,
                 onKeyPress = onKeyPress,
                 onComboPress = onComboPress
+            )
+
+            HackerKeyLayer.MOUSE -> MouseTouchpadLayer(
+                compactHeight = compactHeight,
+                onMouseMove = onMouseMove,
+                onMouseClick = onMouseClick
             )
 
             HackerKeyLayer.MACROS -> MacrosPadLayer(
@@ -496,6 +507,98 @@ private fun FnNavLayer(
         KeyCap(label = "END", height = keyHeight, isSpecial = true, modifier = Modifier.weight(1f), onClick = { onKeyPress("END", HidKeyCodes.KEY_END) })
         KeyCap(label = "MENU", height = keyHeight, isSpecial = true, modifier = Modifier.weight(1f), onClick = { onKeyPress("MENU", HidKeyCodes.KEY_APPLICATION) })
         KeyCap(label = "↵", height = keyHeight, isSpecial = true, isAccentBorder = true, modifier = Modifier.weight(1f), onClick = { onKeyPress("ENTER", HidKeyCodes.KEY_ENTER) })
+    }
+}
+
+@Composable
+private fun MouseTouchpadLayer(
+    compactHeight: Boolean,
+    onMouseMove: (dx: Int, dy: Int, wheel: Int) -> Unit,
+    onMouseClick: (buttonMask: Int) -> Unit
+) {
+    val p = LocalTerminalPalette.current
+    val padHeight = if (compactHeight) 118.dp else 166.dp
+    val btnHeight = if (compactHeight) 32.dp else 40.dp
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(padHeight)
+                .clip(RoundedCornerShape(4.dp))
+                .background(p.voidBlack)
+                .border(1.dp, p.borderBright.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        val dx = (dragAmount.x * 1.35f).roundToInt().coerceIn(-127, 127)
+                        val dy = (dragAmount.y * 1.35f).roundToInt().coerceIn(-127, 127)
+                        if (dx != 0 || dy != 0) {
+                            onMouseMove(dx, dy, 0)
+                        }
+                    }
+                }
+                .clickable { onMouseClick(1) },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "TOUCHPAD HID\nDesliza para mover · Toca para clic izq",
+                color = p.textMuted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp
+            )
+        }
+
+        Column(
+            modifier = Modifier.width(56.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            KeyCap(
+                label = "SCR ▲",
+                height = (padHeight - 4.dp) / 2,
+                isSpecial = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onMouseMove(0, 0, 2) }
+            )
+            KeyCap(
+                label = "SCR ▼",
+                height = (padHeight - 4.dp) / 2,
+                isSpecial = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onMouseMove(0, 0, -2) }
+            )
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        KeyCap(
+            label = "CLIC IZQ",
+            height = btnHeight,
+            isSpecial = true,
+            isAccentBorder = true,
+            modifier = Modifier.weight(1.4f),
+            onClick = { onMouseClick(1) }
+        )
+        KeyCap(
+            label = "MED",
+            height = btnHeight,
+            isSpecial = true,
+            modifier = Modifier.weight(0.7f),
+            onClick = { onMouseClick(4) }
+        )
+        KeyCap(
+            label = "CLIC DER",
+            height = btnHeight,
+            isSpecial = true,
+            modifier = Modifier.weight(1.4f),
+            onClick = { onMouseClick(2) }
+        )
     }
 }
 

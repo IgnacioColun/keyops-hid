@@ -29,12 +29,13 @@ import java.nio.charset.StandardCharsets
 
 /**
  * Non-root USB-OTG Serial-to-HID bridge transport using Android UsbManager.
- * Supports CH9329 UART-to-HID hardware modules (via CH340/CP210x/FTDI/CDC)
- * and DIY RP2040/ESP32-S3 CDC-ACM HID bridges (firmware in extras/rp2040_hid_bridge/).
+ * Supports CH9329 hardware modules (Keyboard + Relative Mouse) and DIY RP2040/ESP32-S3
+ * CDC-ACM bridges, with automatic USB-OTG hot-plug attach/detach detection.
  */
 class UsbSerialBridgeTransport(
     private val context: Context,
-    private val onLog: (source: String, msg: String, severity: LogSeverity) -> Unit
+    private val onLog: (source: String, msg: String, severity: LogSeverity) -> Unit,
+    private val onUsbAttached: (deviceId: Int) -> Unit = {}
 ) : HidTransport {
 
     companion object {
@@ -49,8 +50,7 @@ class UsbSerialBridgeTransport(
         private const val VID_ARDUINO = 0x2341
 
         /**
-         * Builds a 14-byte WCH CH9329 CMD_SEND_KB_GENERAL_DATA frame.
-         * Format: 0x57 0xAB 0x00 0x02 0x08 [8-byte HID keyboard report] [checksum]
+         * 14-byte WCH CH9329 CMD_SEND_KB_GENERAL_DATA frame.
          */
         fun buildCh9329KeyboardFrame(report8Bytes: ByteArray): ByteArray {
             require(report8Bytes.size == 8) { "HID boot report must be exactly 8 bytes" }
@@ -61,23 +61,50 @@ class UsbSerialBridgeTransport(
             packet[3] = 0x02
             packet[4] = 0x08
             System.arraycopy(report8Bytes, 0, packet, 5, 8)
-            var sum = 0
-            for (i in 0 until 13) {
-                sum += packet[i].toInt() and 0xFF
-            }
-            packet[13] = (sum and 0xFF).toByte()
+            packet[13] = checksum13(packet, 13)
             return packet
         }
 
         /**
-         * Builds ASCII frame for KeyOps RP2040 / ESP32-S3 companion bridge firmware:
-         * H:<mod_hex>,<k1_hex>\n
+         * 11-byte WCH CH9329 CMD_SEND_MS_REL_DATA frame:
+         * 0x57 0xAB 0x00 0x05 0x05 0x01 [buttons] [dx] [dy] [wheel] [checksum]
          */
+        fun buildCh9329MouseFrame(report4Bytes: ByteArray): ByteArray {
+            require(report4Bytes.size == 4) { "Mouse report must be exactly 4 bytes" }
+            val packet = ByteArray(11)
+            packet[0] = 0x57.toByte()
+            packet[1] = 0xAB.toByte()
+            packet[2] = 0x00
+            packet[3] = 0x05
+            packet[4] = 0x05
+            packet[5] = 0x01
+            System.arraycopy(report4Bytes, 0, packet, 6, 4)
+            packet[10] = checksum13(packet, 10)
+            return packet
+        }
+
+        private fun checksum13(packet: ByteArray, len: Int): Byte {
+            var sum = 0
+            for (i in 0 until len) {
+                sum += packet[i].toInt() and 0xFF
+            }
+            return (sum and 0xFF).toByte()
+        }
+
         fun buildKeyOpsCdcLine(report8Bytes: ByteArray): ByteArray {
             require(report8Bytes.size == 8) { "HID boot report must be exactly 8 bytes" }
             val mod = report8Bytes[0].toInt() and 0xFF
             val k1 = report8Bytes[2].toInt() and 0xFF
             return ("H:%02X,%02X\n".format(mod, k1)).toByteArray(StandardCharsets.US_ASCII)
+        }
+
+        fun buildKeyOpsCdcMouseLine(report4Bytes: ByteArray): ByteArray {
+            require(report4Bytes.size == 4) { "Mouse report must be exactly 4 bytes" }
+            val btn = report4Bytes[0].toInt() and 0x07
+            val dx = report4Bytes[1].toInt()
+            val dy = report4Bytes[2].toInt()
+            val wheel = report4Bytes[3].toInt()
+            return ("M:$btn,$dx,$dy,$wheel\n").toByteArray(StandardCharsets.US_ASCII)
         }
     }
 
@@ -107,13 +134,53 @@ class UsbSerialBridgeTransport(
     private var bulkOutEndpoint: UsbEndpoint? = null
     private var permissionDeferred: CompletableDeferred<Boolean>? = null
     private var receiverRegistered = false
+    private var activeDeviceId: Int? = null
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
-            if (intent.action != ACTION_USB_PERMISSION) return
-            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            permissionDeferred?.complete(granted)
+            when (intent.action) {
+                ACTION_USB_PERMISSION -> {
+                    val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                    permissionDeferred?.complete(granted)
+                }
+
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    val dev = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+                    }
+                    scanDevices()
+                    if (dev != null) {
+                        onLog(
+                            "USB-OTG",
+                            "Adaptador conectado: ${dev.productName ?: identifyChip(dev.vendorId)}",
+                            LogSeverity.INFO
+                        )
+                        onUsbAttached(dev.deviceId)
+                    }
+                }
+
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    val dev = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+                    }
+                    if (dev != null && dev.deviceId == activeDeviceId) {
+                        disconnect()
+                        onLog("USB-OTG", "Adaptador USB-OTG desconectado", LogSeverity.WARN)
+                    }
+                    scanDevices()
+                }
+            }
         }
+    }
+
+    init {
+        ensureReceiverRegistered()
     }
 
     fun scanDevices(): List<UsbSerialDeviceInfo> {
@@ -207,6 +274,7 @@ class UsbSerialBridgeTransport(
         connection = conn
         claimedInterface = iface
         bulkOutEndpoint = outEp
+        activeDeviceId = device.deviceId
 
         val label = "${device.productName ?: identifyChip(device.vendorId)} (${protocol.code})"
         _state.value = TransportSnapshot(
@@ -237,7 +305,11 @@ class UsbSerialBridgeTransport(
 
     private fun ensureReceiverRegistered() {
         if (receiverRegistered) return
-        val filter = IntentFilter(ACTION_USB_PERMISSION)
+        val filter = IntentFilter().apply {
+            addAction(ACTION_USB_PERMISSION)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
         ContextCompat.registerReceiver(
             context,
             usbReceiver,
@@ -291,16 +363,15 @@ class UsbSerialBridgeTransport(
             }
 
             else -> {
-                // Standard USB CDC-ACM SET_CONTROL_LINE_STATE + SET_LINE_CODING (8N1)
                 conn.controlTransfer(0x21, 0x22, 0x0003, 0, null, 0, 500)
                 val lineCoding = byteArrayOf(
                     (baudRate and 0xFF).toByte(),
                     ((baudRate shr 8) and 0xFF).toByte(),
                     ((baudRate shr 16) and 0xFF).toByte(),
                     ((baudRate shr 24) and 0xFF).toByte(),
-                    0x00, // 1 stop bit
-                    0x00, // no parity
-                    0x08  // 8 data bits
+                    0x00,
+                    0x00,
+                    0x08
                 )
                 conn.controlTransfer(0x21, 0x20, 0, 0, lineCoding, lineCoding.size, 500)
             }
@@ -312,7 +383,7 @@ class UsbSerialBridgeTransport(
         57600 -> 0x9803 to 0x0010
         38400 -> 0x6403 to 0x0018
         19200 -> 0xD902 to 0x000C
-        else -> 0xB202 to 0x0018 // 9600 default for CH9329
+        else -> 0xB202 to 0x0018
     }
 
     override suspend fun sendReport(report8Bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
@@ -332,15 +403,25 @@ class UsbSerialBridgeTransport(
         }
     }
 
+    override suspend fun sendMouseReport(report4Bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val conn = connection ?: return@withContext false
+        val ep = bulkOutEndpoint ?: return@withContext false
+        val frame = when (protocol) {
+            SerialBridgeProtocol.CH9329 -> buildCh9329MouseFrame(report4Bytes)
+            SerialBridgeProtocol.KEYOPS_CDC -> buildKeyOpsCdcMouseLine(report4Bytes)
+        }
+        conn.bulkTransfer(ep, frame, frame.size, 500) >= 0
+    }
+
     override fun disconnect() {
-        try {
+        runCatching {
             claimedInterface?.let { connection?.releaseInterface(it) }
             connection?.close()
-        } catch (_: Exception) {
         }
         connection = null
         claimedInterface = null
         bulkOutEndpoint = null
+        activeDeviceId = null
         _state.value = TransportSnapshot(
             type = TransportType.USB_SERIAL_BRIDGE,
             status = ConnectionStatus.DISCONNECTED,
@@ -350,10 +431,7 @@ class UsbSerialBridgeTransport(
 
     fun releaseReceiver() {
         if (receiverRegistered) {
-            try {
-                context.unregisterReceiver(usbReceiver)
-            } catch (_: Exception) {
-            }
+            runCatching { context.unregisterReceiver(usbReceiver) }
             receiverRegistered = false
         }
     }

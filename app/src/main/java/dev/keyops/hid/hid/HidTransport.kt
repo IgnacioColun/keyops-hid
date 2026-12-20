@@ -22,13 +22,14 @@ interface HidTransport {
 
     suspend fun initialize(): Boolean
     suspend fun sendReport(report8Bytes: ByteArray): Boolean
+    suspend fun sendMouseReport(report4Bytes: ByteArray): Boolean = false
     suspend fun releaseAll(): Boolean = sendReport(HidDescriptors.releaseReport())
     fun disconnect()
 }
 
 /**
  * Local dry-run transport so technicians can validate scripts, keyboard layouts,
- * delays, and HID frame hex output without an external host attached.
+ * touchpad controls, delays, and HID frame hex output without an external host attached.
  */
 class SimulatorHidTransport : HidTransport {
     override val type: TransportType = TransportType.SIMULATOR
@@ -37,7 +38,7 @@ class SimulatorHidTransport : HidTransport {
         TransportSnapshot(
             type = TransportType.SIMULATOR,
             status = ConnectionStatus.CONNECTED,
-            endpointLabel = "TTY Dry-Run Virtual Host"
+            endpointLabel = "Simulador Local"
         )
     )
     override val state: StateFlow<TransportSnapshot> = _state.asStateFlow()
@@ -46,7 +47,7 @@ class SimulatorHidTransport : HidTransport {
         _state.value = TransportSnapshot(
             type = TransportType.SIMULATOR,
             status = ConnectionStatus.CONNECTED,
-            endpointLabel = "TTY Dry-Run Virtual Host"
+            endpointLabel = "Simulador Local"
         )
         return true
     }
@@ -55,6 +56,8 @@ class SimulatorHidTransport : HidTransport {
         delay(1)
         return true
     }
+
+    override suspend fun sendMouseReport(report4Bytes: ByteArray): Boolean = true
 
     override fun disconnect() {
         _state.value = TransportSnapshot(

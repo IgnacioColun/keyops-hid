@@ -192,7 +192,12 @@ class BluetoothHidTransport(
             if (!hasRequiredPermissions()) return
             try {
                 if (type == BluetoothHidDevice.REPORT_TYPE_INPUT) {
-                    proxy.replyReport(device, type, id, HidDescriptors.releaseReport())
+                    val empty = if (id.toInt() == HidDescriptors.BT_MOUSE_REPORT_ID) {
+                        ByteArray(4)
+                    } else {
+                        HidDescriptors.releaseReport()
+                    }
+                    proxy.replyReport(device, type, id, empty)
                 } else {
                     proxy.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
                 }
@@ -293,11 +298,11 @@ class BluetoothHidTransport(
             appRegisteredDeferred = regDeferred
 
             val sdp = BluetoothHidDeviceAppSdpSettings(
-                "KeyOps HID Keyboard",
-                "KeyOps Emergency Programmable Keyboard",
-                "KeyOps",
-                BluetoothHidDevice.SUBCLASS1_KEYBOARD,
-                HidDescriptors.BLUETOOTH_KEYBOARD_DESCRIPTOR
+                "GhostKey HID",
+                "GhostKey Emergency Keyboard & Touchpad",
+                "GhostKey",
+                BluetoothHidDevice.SUBCLASS1_COMBO,
+                HidDescriptors.BLUETOOTH_COMBO_DESCRIPTOR
             )
             val outQos = BluetoothHidDeviceAppQosSettings(
                 BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
@@ -375,6 +380,18 @@ class BluetoothHidTransport(
             proxy.sendReport(host, HidDescriptors.BT_REPORT_ID, report8Bytes)
         } catch (e: SecurityException) {
             onLog("BT-HID", "SecurityException sendReport: ${e.message}", LogSeverity.ERROR)
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    override suspend fun sendMouseReport(report4Bytes: ByteArray): Boolean {
+        val proxy = hidDevice ?: return false
+        val host = activeHost ?: return false
+        if (!hasRequiredPermissions()) return false
+        return try {
+            proxy.sendReport(host, HidDescriptors.BT_MOUSE_REPORT_ID, report4Bytes)
+        } catch (_: SecurityException) {
             false
         }
     }

@@ -29,7 +29,8 @@ import dev.keyops.hid.ui.theme.LocalTerminalPalette
 fun KeyOpsRootScreen(
     viewModel: KeyOpsViewModel,
     onRequestBluetoothPermissions: () -> Unit,
-    onMakeBluetoothDiscoverable: () -> Unit
+    onMakeBluetoothDiscoverable: () -> Unit,
+    onOpenAppSettings: () -> Unit
 ) {
     val p = LocalTerminalPalette.current
     val configuration = LocalConfiguration.current
@@ -97,11 +98,14 @@ fun KeyOpsRootScreen(
                         isCompactLandscape = isLandscape,
                         onQuickInputChange = viewModel::setQuickInput,
                         onSendLine = viewModel::sendQuickLine,
+                        onInjectClipboard = { viewModel.injectClipboardText(it) },
                         onSelectLayer = viewModel::selectKeyboardLayer,
                         onToggleModifier = viewModel::toggleModifier,
                         onVirtualCharPress = viewModel::onVirtualCharPress,
                         onVirtualKeyPress = viewModel::onVirtualKeyPress,
                         onSendCombo = viewModel::sendQuickCombo,
+                        onMouseMove = { dx, dy, wheel -> viewModel.sendMouseMove(dx, dy, wheel) },
+                        onMouseClick = viewModel::sendMouseClick,
                         onInjectScript = { viewModel.injectScript(it, dryRun = false) },
                         onOpenAllCommands = { viewModel.selectTab(TerminalTab.LIBRARY) }
                     )
@@ -157,6 +161,7 @@ fun KeyOpsRootScreen(
                         onInitializeTransport = viewModel::initializeActiveTransport,
                         onDisconnectTransport = viewModel::disconnectActiveTransport,
                         onRequestBtPermissions = onRequestBluetoothPermissions,
+                        onOpenAppSettings = onOpenAppSettings,
                         onMakeBtDiscoverable = onMakeBluetoothDiscoverable,
                         onConnectBtHost = viewModel::connectBluetoothHost,
                         onRefreshProbes = viewModel::refreshHardwareProbes,

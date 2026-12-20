@@ -36,6 +36,7 @@ enum class HackerKeyLayer(val label: String) {
     QWERTY("QWERTY"),
     SYMBOLS("!@#"),
     FN_NAV("F1-F12"),
+    MOUSE("MOUSE"),
     MACROS("MACROS")
 }
 
@@ -240,6 +241,18 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendQuickCombo(label: String, modifierMask: Int, keyCode: Int) {
         coordinator.sendQuickCombo(label, modifierMask, keyCode)
+    }
+
+    fun sendMouseMove(dx: Int, dy: Int, wheel: Int = 0) {
+        coordinator.sendMouseMove(dx, dy, wheel)
+    }
+
+    fun sendMouseClick(buttonMask: Int) {
+        coordinator.sendMouseClick(buttonMask)
+    }
+
+    fun injectClipboardText(rawText: String, appendEnter: Boolean = false) {
+        coordinator.injectClipboardText(rawText, appendEnter)
     }
 
     fun abortInjection() {

@@ -44,6 +44,75 @@ object DefaultScripts {
             isBuiltIn = true
         ),
         ScriptEntry(
+            id = "win11_setup_bypass_tpm",
+            name = "Win11 Setup Bypass TPM / RAM / SecureBoot",
+            category = ScriptCategory.OOBE_WINDOWS,
+            targetOs = TargetOs.WINDOWS,
+            mode = ExecutionMode.MACRO_SCRIPT,
+            payload = """
+                REM Ejecutar en la pantalla inicial del instalador de Windows 11 (antes de elegir edicion)
+                SHIFT F10
+                DELAY 900
+                STRINGLN reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f
+                DELAY 250
+                STRINGLN reg add HKLM\SYSTEM\Setup\LabConfig /v BypassRAMCheck /t REG_DWORD /d 1 /f
+                DELAY 250
+                STRINGLN reg add HKLM\SYSTEM\Setup\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f
+                DELAY 250
+                STRINGLN exit
+            """.trimIndent(),
+            description = "Desbloquea la instalación de Windows 11 en PCs sin TPM 2.0, menos de 4GB RAM o sin SecureBoot.",
+            favorite = true,
+            isBuiltIn = true
+        ),
+        ScriptEntry(
+            id = "win_diskpart_list",
+            name = "Diskpart: Listar Discos y Volúmenes",
+            category = ScriptCategory.DIAGNOSTICS,
+            targetOs = TargetOs.WINDOWS,
+            mode = ExecutionMode.SHELL_COMMAND,
+            payload = """
+                diskpart
+                list disk
+                list volume
+            """.trimIndent(),
+            description = "Abre Diskpart durante el formateo para inspeccionar discos y particiones antes de formatear.",
+            requiresAdminHint = true,
+            isBuiltIn = true
+        ),
+        ScriptEntry(
+            id = "win_post_format_tweaks",
+            name = "Post-Formateo Win11: Extensiones + Menú Clásico",
+            category = ScriptCategory.POWERSHELL,
+            targetOs = TargetOs.WINDOWS,
+            mode = ExecutionMode.SHELL_COMMAND,
+            payload = "reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced /v HideFileExt /t REG_DWORD /d 0 /f; reg add \"HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32\" /f /ve; powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61; Stop-Process -Name explorer -Force",
+            description = "Muestra extensiones de archivos, restaura el menú contextual clásico y habilita el plan Máximo Rendimiento.",
+            requiresAdminHint = true,
+            isBuiltIn = true
+        ),
+        ScriptEntry(
+            id = "win_post_format_winget",
+            name = "Post-Formateo: Pack Apps Esenciales (WinGet)",
+            category = ScriptCategory.POWERSHELL,
+            targetOs = TargetOs.WINDOWS,
+            mode = ExecutionMode.SHELL_COMMAND,
+            payload = "winget install --accept-package-agreements --accept-source-agreements 7zip.7zip VideoLAN.VLC Google.Chrome Notepad++.Notepad++",
+            description = "Instala 7-Zip, VLC, Chrome y Notepad++ en silencio tras formatear Windows.",
+            favorite = true,
+            isBuiltIn = true
+        ),
+        ScriptEntry(
+            id = "win_slmgr_license",
+            name = "Ver Estado Detallado Licencia (slmgr /dlv)",
+            category = ScriptCategory.DIAGNOSTICS,
+            targetOs = TargetOs.WINDOWS,
+            mode = ExecutionMode.SHELL_COMMAND,
+            payload = "slmgr /dlv",
+            description = "Muestra canal de licencia (OEM/Retail/KMS), estado de activación e ID de instalación.",
+            isBuiltIn = true
+        ),
+        ScriptEntry(
             id = "oobe_shift_f10",
             name = "Abrir CMD en Instalación / OOBE",
             category = ScriptCategory.OOBE_WINDOWS,
