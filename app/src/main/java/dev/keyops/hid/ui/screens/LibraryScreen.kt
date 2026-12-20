@@ -1,5 +1,6 @@
 package dev.keyops.hid.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,9 +36,12 @@ import androidx.compose.ui.unit.sp
 import dev.keyops.hid.model.ScriptCategory
 import dev.keyops.hid.model.ScriptEntry
 import dev.keyops.hid.ui.components.TerminalActionButton
-import dev.keyops.hid.ui.components.TerminalTag
 import dev.keyops.hid.ui.theme.LocalTerminalPalette
 
+/**
+ * Clean, uncluttered white-on-black command library.
+ * Shows only title, command preview, and a 1-tap inject button; tap a row to expand actions.
+ */
 @Composable
 fun LibraryScreen(
     scripts: List<ScriptEntry>,
@@ -69,7 +72,6 @@ fun LibraryScreen(
             val matchesQuery = q.isEmpty() ||
                 item.name.lowercase().contains(q) ||
                 item.payload.lowercase().contains(q) ||
-                item.description.lowercase().contains(q) ||
                 item.category.code.lowercase().contains(q)
             matchesCat && matchesFav && matchesQuery
         }
@@ -78,10 +80,10 @@ fun LibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(p.voidBlack)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Search + New payload row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -97,22 +99,20 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "grep>",
+                    text = "/",
                     color = p.accent,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
                 Spacer(Modifier.width(6.dp))
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "oobe, wifi, dism, linux, bios...",
-                            color = p.textMuted.copy(alpha = 0.7f),
+                            text = "buscar comando...",
+                            color = p.textMuted,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontSize = 11.sp
                         )
                     }
                     BasicTextField(
@@ -122,7 +122,7 @@ fun LibraryScreen(
                         textStyle = TextStyle(
                             color = p.textPrimary,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         ),
                         cursorBrush = SolidColor(p.accent),
                         modifier = Modifier.fillMaxWidth()
@@ -130,17 +130,17 @@ fun LibraryScreen(
                 }
                 if (searchQuery.isNotEmpty()) {
                     Text(
-                        text = "[X]",
-                        color = p.warning,
+                        text = "X",
+                        color = p.textPrimary,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         modifier = Modifier.clickable { onSearchChange("") }
                     )
                 }
             }
 
             TerminalActionButton(
-                text = if (favoritesOnly) "★ FAV" else "☆ FAV",
+                text = if (favoritesOnly) "★" else "☆",
                 filled = favoritesOnly,
                 color = p.warning,
                 onClick = onToggleFavoritesOnly
@@ -153,7 +153,7 @@ fun LibraryScreen(
             )
         }
 
-        // Category filter chips
+        // Category pills
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -161,15 +161,14 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             TerminalActionButton(
-                text = "ALL(${scripts.size})",
+                text = "ALL",
                 filled = selectedCategory == null,
                 onClick = { onCategorySelect(null) }
             )
             ScriptCategory.entries.forEach { cat ->
-                val count = scripts.count { it.category == cat }
-                if (count > 0 || cat == ScriptCategory.CUSTOM) {
+                if (scripts.any { it.category == cat } || cat == ScriptCategory.CUSTOM) {
                     TerminalActionButton(
-                        text = "${cat.code}($count)",
+                        text = cat.code,
                         filled = selectedCategory == cat,
                         onClick = { onCategorySelect(cat) }
                     )
@@ -177,54 +176,36 @@ fun LibraryScreen(
             }
         }
 
-        // Scripts list
-        if (filtered.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .border(1.dp, p.border, RoundedCornerShape(4.dp))
-                    .background(p.panelBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "> 0 coincidencias en la biblioteca.\nPulsa [+ NUEVO] para crear un comando.",
-                    color = p.textMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            items(filtered, key = { it.id }) { script ->
+                val expanded = script.id == selectedScriptId
+                MinimalScriptRow(
+                    script = script,
+                    expanded = expanded,
+                    compact = isCompactLandscape,
+                    onToggleExpand = { onSelectScript(script) },
+                    onInject = { onInjectScript(script) },
+                    onDryRun = { onDryRunScript(script) },
+                    onToggleFavorite = { onToggleFavorite(script.id) },
+                    onEdit = { onEditScript(script) },
+                    onDuplicate = { onDuplicateScript(script) },
+                    onDelete = { onDeleteScript(script) }
                 )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(filtered, key = { it.id }) { script ->
-                    val isSelected = script.id == selectedScriptId
-                    ScriptCard(
-                        script = script,
-                        isSelected = isSelected,
-                        compact = isCompactLandscape,
-                        onSelect = { onSelectScript(script) },
-                        onInject = { onInjectScript(script) },
-                        onDryRun = { onDryRunScript(script) },
-                        onToggleFavorite = { onToggleFavorite(script.id) },
-                        onEdit = { onEditScript(script) },
-                        onDuplicate = { onDuplicateScript(script) },
-                        onDelete = { onDeleteScript(script) }
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun ScriptCard(
+private fun MinimalScriptRow(
     script: ScriptEntry,
-    isSelected: Boolean,
+    expanded: Boolean,
     compact: Boolean,
-    onSelect: () -> Unit,
+    onToggleExpand: () -> Unit,
     onInject: () -> Unit,
     onDryRun: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -237,15 +218,11 @@ private fun ScriptCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(4.dp))
-            .background(if (isSelected) p.surfaceElevated else p.panelBg)
-            .border(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = if (isSelected) p.accent else p.border,
-                shape = RoundedCornerShape(4.dp)
-            )
-            .clickable(onClick = onSelect)
-            .padding(if (compact) 8.dp else 10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .background(if (expanded) p.surfaceElevated else p.panelBg)
+            .border(1.dp, if (expanded) p.accent else p.border, RoundedCornerShape(4.dp))
+            .clickable(onClick = onToggleExpand)
+            .padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -253,16 +230,13 @@ private fun ScriptCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (script.favorite) "★" else "☆",
-                    color = if (script.favorite) p.warning else p.textMuted,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .clickable(onClick = onToggleFavorite)
-                        .padding(end = 6.dp)
+                    text = if (script.favorite) "★ " else "",
+                    color = p.warning,
+                    fontSize = 12.sp
                 )
                 Text(
                     text = script.name,
@@ -274,81 +248,71 @@ private fun ScriptCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "[${script.targetOs.badge}]",
+                color = p.textMuted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp
+            )
             Spacer(Modifier.width(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TerminalTag(text = script.targetOs.badge, color = p.accent)
-                TerminalTag(text = script.mode.code, color = p.accentDim)
-                if (script.requiresAdminHint) {
-                    TerminalTag(text = "ADMIN", color = p.warning)
-                }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(p.accent)
+                    .clickable(onClick = onInject)
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "▶",
+                    color = p.voidBlack,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                )
             }
         }
 
-        // Code block preview
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(3.dp))
-                .background(p.voidBlack)
-                .border(0.75.dp, p.border, RoundedCornerShape(3.dp))
-                .padding(horizontal = 8.dp, vertical = 5.dp)
-        ) {
-            Text(
-                text = script.payload,
-                color = p.accent,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                maxLines = if (isSelected && !compact) 6 else 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        // Single clean monospace command line (full when tapped)
+        Text(
+            text = script.payload,
+            color = p.textPrimary.copy(alpha = 0.9f),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            maxLines = if (expanded) 8 else 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
-        if ((isSelected || !compact) && script.description.isNotBlank()) {
-            Text(
-                text = script.description,
-                color = p.textMuted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                lineHeight = 13.sp,
-                maxLines = if (isSelected) 3 else 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TerminalActionButton(
-                text = "▶ INYECTAR",
-                filled = true,
-                onClick = onInject
-            )
-            TerminalActionButton(
-                text = "TEST SIM",
-                color = p.accentDim,
-                onClick = onDryRun
-            )
-            TerminalActionButton(
-                text = "EDITAR",
-                color = p.textPrimary,
-                onClick = onEdit
-            )
-            TerminalActionButton(
-                text = "COPIAR",
-                color = p.textMuted,
-                onClick = onDuplicate
-            )
-            if (!script.isBuiltIn) {
-                TerminalActionButton(
-                    text = "DEL",
-                    color = p.danger,
-                    onClick = onDelete
-                )
+        AnimatedVisibility(visible = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (script.description.isNotBlank()) {
+                    Text(
+                        text = script.description,
+                        color = p.textMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TerminalActionButton(text = "TEST SIM", color = p.textPrimary, onClick = onDryRun)
+                    TerminalActionButton(
+                        text = if (script.favorite) "★ QUITAR" else "☆ FAV",
+                        color = p.warning,
+                        onClick = onToggleFavorite
+                    )
+                    TerminalActionButton(text = "EDITAR", color = p.textPrimary, onClick = onEdit)
+                    TerminalActionButton(text = "COPIAR", color = p.textMuted, onClick = onDuplicate)
+                    if (!script.isBuiltIn) {
+                        TerminalActionButton(text = "DEL", color = p.danger, onClick = onDelete)
+                    }
+                }
             }
         }
     }

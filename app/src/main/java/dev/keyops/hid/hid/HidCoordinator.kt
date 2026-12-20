@@ -68,6 +68,9 @@ class HidCoordinator(private val appContext: Context) {
     private val _hexTraceEnabled = MutableStateFlow(true)
     val hexTraceEnabled: StateFlow<Boolean> = _hexTraceEnabled.asStateFlow()
 
+    private val _liveEchoBuffer = MutableStateFlow("")
+    val liveEchoBuffer: StateFlow<String> = _liveEchoBuffer.asStateFlow()
+
     val bondedHosts: StateFlow<List<BondedHost>> = bluetoothTransport.bondedHosts
     val usbSerialDevices: StateFlow<List<UsbSerialDeviceInfo>> = usbSerialTransport.devices
     val usbGadgetDiagnostics: StateFlow<UsbGadgetDiagnostics> = usbGadgetTransport.diagnostics
@@ -311,18 +314,128 @@ class HidCoordinator(private val appContext: Context) {
     }
 
     fun sendQuickCombo(label: String, modifierMask: Int, keyCode: Int) {
-        val transport = transportFor(_activeTransportType.value)
-        if (transport.state.value.status != ConnectionStatus.CONNECTED) {
-            appendLog("KEY", "Sin conexión activa (${transport.type.code})", LogSeverity.WARN)
-            return
-        }
+        val transport = connectedTransportOrWarn() ?: return
         val speed = _speedProfile.value
         scope.launch {
             val ok = sendSingleStroke(transport, HidKeyStroke(modifierMask, keyCode), speed, label)
-            if (ok) {
+            if (ok && !_hexTraceEnabled.value) {
                 appendLog(transport.type.code, "KEY >> [$label]", LogSeverity.TX)
             }
         }
+    }
+
+    fun sendVirtualKey(label: String, keyCode: Int, activeModifiers: Int) {
+        val transport = connectedTransportOrWarn() ?: return
+        val speed = _speedProfile.value
+
+        if (activeModifiers == HidKeyCodes.MOD_NONE) {
+            when (keyCode) {
+                HidKeyCodes.KEY_ENTER -> {
+                    val flushed = _liveEchoBuffer.value
+                    _liveEchoBuffer.value = ""
+                    if (flushed.isNotEmpty()) {
+                        appendLog(transport.type.code, "$ $flushed", LogSeverity.TX)
+                    } else {
+                        appendLog(transport.type.code, "KEY >> [ENTER]", LogSeverity.TX)
+                    }
+                }
+                HidKeyCodes.KEY_BACKSPACE -> {
+                    val cur = _liveEchoBuffer.value
+                    if (cur.isNotEmpty()) _liveEchoBuffer.value = cur.dropLast(1)
+                }
+                HidKeyCodes.KEY_SPACE -> {
+                    _liveEchoBuffer.value += " "
+                }
+                else -> {
+                    appendLog(transport.type.code, "KEY >> [$label]", LogSeverity.TX)
+                }
+            }
+        } else {
+            val prefix = formatModifierPrefix(activeModifiers)
+            appendLog(transport.type.code, "KEY >> [$prefix$label]", LogSeverity.TX)
+        }
+
+        scope.launch {
+            sendSingleStroke(transport, HidKeyStroke(activeModifiers, keyCode), speed, null)
+        }
+    }
+
+    fun sendVirtualChar(ch: Char, activeModifiers: Int) {
+        val transport = connectedTransportOrWarn() ?: return
+        val layout = _keyboardLayout.value
+        val speed = _speedProfile.value
+
+        val hasShortcutModifier = (activeModifiers and (
+            HidKeyCodes.MOD_LCTRL or HidKeyCodes.MOD_RCTRL or
+                HidKeyCodes.MOD_LALT or HidKeyCodes.MOD_LGUI or HidKeyCodes.MOD_RGUI
+            )) != 0
+
+        if (hasShortcutModifier) {
+            val baseKey = HidKeyCodes.resolveKey(ch.uppercaseChar().toString())
+                ?: KeyboardLayoutEngine.strokesForChar(ch, layout).firstOrNull()?.keyCode
+                ?: return
+            val label = "${formatModifierPrefix(activeModifiers)}${ch.uppercaseChar()}"
+            scope.launch {
+                val ok = sendSingleStroke(
+                    transport,
+                    HidKeyStroke(activeModifiers, baseKey),
+                    speed,
+                    label
+                )
+                if (ok && !_hexTraceEnabled.value) {
+                    appendLog(transport.type.code, "KEY >> [$label]", LogSeverity.TX)
+                }
+            }
+            return
+        }
+
+        val effectiveChar = if ((activeModifiers and (HidKeyCodes.MOD_LSHIFT or HidKeyCodes.MOD_RSHIFT)) != 0 &&
+            ch in 'a'..'z'
+        ) {
+            ch.uppercaseChar()
+        } else {
+            ch
+        }
+
+        val baseStrokes = KeyboardLayoutEngine.strokesForChar(effectiveChar, layout)
+        val extraMods = activeModifiers and (
+            HidKeyCodes.MOD_LSHIFT or HidKeyCodes.MOD_RSHIFT or HidKeyCodes.MOD_RALT
+            )
+        val strokes = if (baseStrokes.isNotEmpty()) {
+            if (extraMods != 0) {
+                baseStrokes.map { it.copy(modifierMask = it.modifierMask or extraMods) }
+            } else {
+                baseStrokes
+            }
+        } else {
+            return
+        }
+
+        _liveEchoBuffer.value += effectiveChar
+
+        scope.launch {
+            for (s in strokes) {
+                if (!sendSingleStroke(transport, s, speed, null)) return@launch
+            }
+        }
+    }
+
+    private fun connectedTransportOrWarn(): HidTransport? {
+        val transport = transportFor(_activeTransportType.value)
+        if (transport.state.value.status == ConnectionStatus.CONNECTED) return transport
+        val msg = "Sin conexión (${transport.type.code}) — enlaza en [HID] o usa [SIM]"
+        if (_logs.value.lastOrNull()?.message != msg) {
+            appendLog("LINK", msg, LogSeverity.WARN)
+        }
+        return null
+    }
+
+    private fun formatModifierPrefix(mask: Int): String = buildString {
+        if ((mask and (HidKeyCodes.MOD_LCTRL or HidKeyCodes.MOD_RCTRL)) != 0) append("CTRL+")
+        if ((mask and HidKeyCodes.MOD_LALT) != 0) append("ALT+")
+        if ((mask and HidKeyCodes.MOD_RALT) != 0) append("ALTGR+")
+        if ((mask and (HidKeyCodes.MOD_LSHIFT or HidKeyCodes.MOD_RSHIFT)) != 0) append("SHIFT+")
+        if ((mask and (HidKeyCodes.MOD_LGUI or HidKeyCodes.MOD_RGUI)) != 0) append("WIN+")
     }
 
     fun abortInjection() {

@@ -150,8 +150,8 @@ fun LogsIoScreen(
             ) {
                 items(logs, key = { it.id }) { entry ->
                     val color = when (entry.severity) {
-                        LogSeverity.TX -> p.accent
-                        LogSeverity.SUCCESS -> p.success
+                        LogSeverity.TX -> p.textPrimary
+                        LogSeverity.SUCCESS -> p.textPrimary
                         LogSeverity.WARN -> p.warning
                         LogSeverity.ERROR -> p.danger
                         LogSeverity.INFO -> p.textMuted

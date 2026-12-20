@@ -20,6 +20,8 @@ data class TerminalPalette(
     val voidBlack: Color,
     val panelBg: Color,
     val surfaceElevated: Color,
+    val keyCapBg: Color,
+    val keyCapSpecialBg: Color,
     val accent: Color,
     val accentDim: Color,
     val textPrimary: Color,
@@ -31,51 +33,66 @@ data class TerminalPalette(
     val success: Color
 )
 
+private val PureWhite = Color(0xFFFFFFFF)
+private val MutedGray = Color(0xFF8B949E)
+private val BlackVoid = Color(0xFF020304)
+private val DarkPanel = Color(0xFF0A0C0F)
+private val ElevatedPanel = Color(0xFF13161B)
+private val KeyBg = Color(0xFF15181D)
+private val SpecialKeyBg = Color(0xFF0F1216)
+private val NeutralBorder = Color(0xFF262B33)
+
 private val MatrixPalette = TerminalPalette(
     mode = TerminalThemeMode.MATRIX_GREEN,
-    voidBlack = Color(0xFF040705),
-    panelBg = Color(0xFF08110C),
-    surfaceElevated = Color(0xFF0D1D14),
+    voidBlack = BlackVoid,
+    panelBg = DarkPanel,
+    surfaceElevated = ElevatedPanel,
+    keyCapBg = KeyBg,
+    keyCapSpecialBg = SpecialKeyBg,
     accent = Color(0xFF00FF66),
-    accentDim = Color(0xFF00B84B),
-    textPrimary = Color(0xFFD9FFE7),
-    textMuted = Color(0xFF5D9E76),
-    border = Color(0xFF154228),
-    borderBright = Color(0xFF00CC55),
+    accentDim = Color(0xFF00C24E),
+    textPrimary = PureWhite,
+    textMuted = MutedGray,
+    border = NeutralBorder,
+    borderBright = Color(0xFF00FF66),
     warning = Color(0xFFFFD166),
-    danger = Color(0xFFFF3355),
+    danger = Color(0xFFFF4057),
     success = Color(0xFF00FF66)
 )
 
 private val CyberCyanPalette = TerminalPalette(
     mode = TerminalThemeMode.CYBER_CYAN,
-    voidBlack = Color(0xFF04080E),
-    panelBg = Color(0xFF08121E),
-    surfaceElevated = Color(0xFF0D1D30),
-    accent = Color(0xFF00F0FF),
+    voidBlack = BlackVoid,
+    panelBg = DarkPanel,
+    surfaceElevated = ElevatedPanel,
+    keyCapBg = KeyBg,
+    keyCapSpecialBg = SpecialKeyBg,
+    accent = Color(0xFF00E5FF),
     accentDim = Color(0xFF00ACC1),
-    textPrimary = Color(0xFFE0F8FF),
-    textMuted = Color(0xFF608BAA),
-    border = Color(0xFF163D5B),
-    borderBright = Color(0xFF00C4D4),
+    textPrimary = PureWhite,
+    textMuted = MutedGray,
+    border = NeutralBorder,
+    borderBright = Color(0xFF00E5FF),
     warning = Color(0xFFFFB020),
-    danger = Color(0xFFFF3B6B),
+    danger = Color(0xFFFF4567),
     success = Color(0xFF2EE6A6)
 )
 
 private val AmberRetroPalette = TerminalPalette(
     mode = TerminalThemeMode.AMBER_RETRO,
-    voidBlack = Color(0xFF090602),
-    panelBg = Color(0xFF120C04),
-    surfaceElevated = Color(0xFF1E1406),
+    voidBlack = BlackVoid,
+    panelBg = DarkPanel,
+    surfaceElevated = ElevatedPanel,
+    keyCapBg = KeyBg,
+    keyCapSpecialBg = SpecialKeyBg,
     accent = Color(0xFFFFB000),
-    accentDim = Color(0xFFCC8400),
-    textPrimary = Color(0xFFFFE7B3),
-    textMuted = Color(0xFF9C7235),
-    border = Color(0xFF47300D),
-    borderBright = Color(0xFFD99100),
+    accentDim = Color(0xFFD48E00),
+    textPrimary = PureWhite,
+    textMuted = MutedGray,
+    border = NeutralBorder,
+    borderBright = Color(0xFFFFB000),
     warning = Color(0xFFFFDF6B),
-    danger = Color(0xFFFF4545),
+    danger = Color(0xFFFF4B4B),
     success = Color(0xFFFFB000)
 )
 
@@ -91,38 +108,40 @@ private val TerminalTypography = Typography(
     titleLarge = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        letterSpacing = 0.6.sp
+        fontSize = 16.sp,
+        color = PureWhite
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
-        letterSpacing = 0.4.sp
+        fontSize = 13.sp,
+        color = PureWhite
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 17.sp
+        lineHeight = 16.sp,
+        color = PureWhite
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Normal,
         fontSize = 11.sp,
-        lineHeight = 15.sp
+        lineHeight = 15.sp,
+        color = PureWhite
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
-        letterSpacing = 0.5.sp
+        color = PureWhite
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
         fontSize = 10.sp,
-        letterSpacing = 0.4.sp
+        color = PureWhite
     )
 )
 

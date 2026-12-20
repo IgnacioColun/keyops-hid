@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -39,28 +40,30 @@ import dev.keyops.hid.hid.TransportSnapshot
 import dev.keyops.hid.model.ConnectionStatus
 import dev.keyops.hid.model.InjectionProgress
 import dev.keyops.hid.model.KeyboardLayout
-import dev.keyops.hid.model.TerminalThemeMode
+import dev.keyops.hid.model.TransportType
+import dev.keyops.hid.ui.TerminalTab
 import dev.keyops.hid.ui.theme.LocalTerminalPalette
 
 @Composable
 fun TacticalTopBar(
+    activeTab: TerminalTab,
     snapshot: TransportSnapshot,
     layout: KeyboardLayout,
-    themeMode: TerminalThemeMode,
     progress: InjectionProgress,
     compact: Boolean,
-    onTransportClick: () -> Unit,
+    onSelectTab: (TerminalTab) -> Unit,
+    onToggleSimQuick: () -> Unit,
     onCycleLayout: () -> Unit,
     onCycleTheme: () -> Unit,
     onAbort: () -> Unit
 ) {
     val p = LocalTerminalPalette.current
-    val pulse = rememberInfiniteTransition(label = "cursor")
-    val cursorAlpha by pulse.animateFloat(
+    val pulse = rememberInfiniteTransition(label = "statusPulse")
+    val dotAlpha by pulse.animateFloat(
         initialValue = 1f,
-        targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-        label = "cursorAlpha"
+        targetValue = 0.3f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "dotAlpha"
     )
 
     val statusColor = when (snapshot.status) {
@@ -69,97 +72,104 @@ fun TacticalTopBar(
         ConnectionStatus.ERROR -> p.danger
         ConnectionStatus.DISCONNECTED -> p.textMuted
     }
-    val statusShort = when (snapshot.status) {
-        ConnectionStatus.CONNECTED -> "ONLINE"
-        ConnectionStatus.ADVERTISING -> "WAIT"
-        ConnectionStatus.CONNECTING -> "SYNC"
-        ConnectionStatus.INITIALIZING -> "INIT"
-        ConnectionStatus.ERROR -> "ERR"
-        ConnectionStatus.DISCONNECTED -> "OFF"
+
+    val linkText = when (snapshot.type) {
+        TransportType.SIMULATOR -> "SIM"
+        TransportType.BLUETOOTH_HID -> if (snapshot.status == ConnectionStatus.CONNECTED) "BT:ON" else "BT:OFF"
+        TransportType.USB_GADGET -> if (snapshot.status == ConnectionStatus.CONNECTED) "USB:ON" else "USB"
+        TransportType.USB_SERIAL_BRIDGE -> if (snapshot.status == ConnectionStatus.CONNECTED) "OTG:ON" else "OTG"
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(p.panelBg)
-            .border(1.dp, p.border)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = if (compact) 5.dp else 8.dp),
+                .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            // Left: Identity + Connection status
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier.clickable { onSelectTab(TerminalTab.LINK) }
             ) {
                 Box(
                     modifier = Modifier
-                        .size(8.dp)
-                        .alpha(cursorAlpha)
-                        .background(statusColor, RoundedCornerShape(1.dp))
+                        .size(7.dp)
+                        .alpha(dotAlpha)
+                        .background(statusColor, CircleShape)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "root@keyops",
-                    color = p.accent,
+                    text = "keyops",
+                    color = p.textPrimary,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 12.sp else 13.sp
+                    fontSize = 12.sp
                 )
-                Text(
-                    text = ":~$",
-                    color = p.textMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = if (compact) 12.sp else 13.sp
-                )
-                Spacer(Modifier.width(4.dp))
-                Box(
-                    modifier = Modifier
-                        .width(6.dp)
-                        .height(13.dp)
-                        .alpha(cursorAlpha)
-                        .background(p.accent)
+                Spacer(Modifier.width(6.dp))
+                TopChip(
+                    text = linkText,
+                    textColor = if (snapshot.status == ConnectionStatus.CONNECTED) p.success else p.textPrimary,
+                    borderColor = statusColor.copy(alpha = 0.7f),
+                    onClick = { onSelectTab(TerminalTab.LINK) }
                 )
             }
 
+            // Right: Clean minimal navigation + keymap + quick SIM toggle
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HudPill(
-                    text = "${snapshot.type.code}:$statusShort",
-                    color = statusColor,
-                    onClick = onTransportClick
+                TopChip(
+                    text = if (snapshot.type == TransportType.SIMULATOR) "SALIR SIM" else "SIM",
+                    textColor = if (snapshot.type == TransportType.SIMULATOR) p.accent else p.textMuted,
+                    borderColor = if (snapshot.type == TransportType.SIMULATOR) p.accent else p.border,
+                    onClick = onToggleSimQuick
                 )
-                HudPill(
+                TopChip(
                     text = layout.code,
-                    color = p.accent,
+                    textColor = p.textPrimary,
+                    borderColor = p.border,
                     onClick = onCycleLayout
                 )
-                if (snapshot.ledState.capsLock) {
-                    HudPill(text = "CAPS", color = p.warning, onClick = {})
+                TerminalTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    TopChip(
+                        text = tab.code,
+                        textColor = if (selected) p.voidBlack else p.textPrimary,
+                        bgColor = if (selected) p.accent else p.voidBlack,
+                        borderColor = if (selected) p.accent else p.border,
+                        onClick = { onSelectTab(tab) }
+                    )
                 }
-                if (snapshot.ledState.numLock) {
-                    HudPill(text = "NUM", color = p.accentDim, onClick = {})
-                }
-                HudPill(
-                    text = themeMode.code,
-                    color = p.textPrimary,
+                TopChip(
+                    text = "●",
+                    textColor = p.accent,
+                    borderColor = p.border,
                     onClick = onCycleTheme
                 )
             }
         }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(p.border)
+        )
 
         AnimatedVisibility(visible = progress.isInjecting) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(p.surfaceElevated)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -167,8 +177,8 @@ fun TacticalTopBar(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "TX [${progress.currentStep}/${progress.totalSteps}] ${progress.currentPreview.take(30)}",
-                        color = p.accent,
+                        text = "TX [${progress.currentStep}/${progress.totalSteps}] ${progress.currentPreview.take(28)}",
+                        color = p.textPrimary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -180,10 +190,10 @@ fun TacticalTopBar(
                             .clip(RoundedCornerShape(3.dp))
                             .background(p.danger)
                             .clickable(onClick = onAbort)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "ABORTAR",
+                            text = "STOP",
                             color = Color.White,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -191,12 +201,12 @@ fun TacticalTopBar(
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 LinearProgressIndicator(
                     progress = { progress.fraction },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp),
+                        .height(2.dp),
                     color = p.accent,
                     trackColor = p.border
                 )
@@ -206,25 +216,28 @@ fun TacticalTopBar(
 }
 
 @Composable
-fun HudPill(
+private fun TopChip(
     text: String,
-    color: Color,
+    textColor: Color,
+    borderColor: Color,
+    bgColor: Color? = null,
     onClick: () -> Unit
 ) {
     val p = LocalTerminalPalette.current
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(3.dp))
-            .background(p.voidBlack)
-            .border(1.dp, color.copy(alpha = 0.65f), RoundedCornerShape(3.dp))
+            .background(bgColor ?: p.voidBlack)
+            .border(1.dp, borderColor, RoundedCornerShape(3.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "[$text]",
-            color = color,
+            text = text,
+            color = textColor,
             fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             fontSize = 10.sp,
             maxLines = 1
         )

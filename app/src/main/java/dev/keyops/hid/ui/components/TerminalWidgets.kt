@@ -65,8 +65,8 @@ fun TerminalBox(
     ) {
         if (title != null) {
             Text(
-                text = "┌─[ $title ]",
-                color = p.accent,
+                text = title,
+                color = p.textPrimary,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp

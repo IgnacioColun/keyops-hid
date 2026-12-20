@@ -229,7 +229,7 @@ fun LinkHidScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = usbGadgetDiagnostics.detail.ifBlank { "Pulsa SONDEAR para revisar root/ConfigFS" },
-                        color = p.accent,
+                        color = p.textPrimary,
                         fontSize = 10.sp
                     )
                     Row(

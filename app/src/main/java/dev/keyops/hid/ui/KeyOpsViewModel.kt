@@ -26,10 +26,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 enum class TerminalTab(val code: String, val label: String) {
-    LIBRARY("OPS", "COMANDOS"),
     TTY("TTY", "TERMINAL"),
+    LIBRARY("CMD", "COMANDOS"),
     LINK("HID", "ENLACE"),
-    LOGS("IO", "CONSOLA")
+    LOGS("IO", "LOGS")
+}
+
+enum class HackerKeyLayer(val label: String) {
+    QWERTY("QWERTY"),
+    SYMBOLS("!@#"),
+    FN_NAV("F1-F12"),
+    MACROS("MACROS")
 }
 
 class KeyOpsViewModel(application: Application) : AndroidViewModel(application) {
@@ -41,8 +48,14 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
     private val _themeMode = MutableStateFlow(repository.loadPreferences().themeMode)
     val themeMode: StateFlow<TerminalThemeMode> = _themeMode.asStateFlow()
 
-    private val _activeTab = MutableStateFlow(TerminalTab.LIBRARY)
+    private val _activeTab = MutableStateFlow(TerminalTab.TTY)
     val activeTab: StateFlow<TerminalTab> = _activeTab.asStateFlow()
+
+    private val _keyboardLayer = MutableStateFlow(HackerKeyLayer.QWERTY)
+    val keyboardLayer: StateFlow<HackerKeyLayer> = _keyboardLayer.asStateFlow()
+
+    private val _latchedModifiers = MutableStateFlow(0)
+    val latchedModifiers: StateFlow<Int> = _latchedModifiers.asStateFlow()
 
     private val _scripts = MutableStateFlow(repository.loadScripts())
     val scripts: StateFlow<List<ScriptEntry>> = _scripts.asStateFlow()
@@ -73,6 +86,7 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
     val keyboardLayout: StateFlow<KeyboardLayout> = coordinator.keyboardLayout
     val speedProfile: StateFlow<SpeedProfile> = coordinator.speedProfile
     val hexTraceEnabled: StateFlow<Boolean> = coordinator.hexTraceEnabled
+    val liveEchoBuffer: StateFlow<String> = coordinator.liveEchoBuffer
     val progress: StateFlow<InjectionProgress> = coordinator.progress
     val logs: StateFlow<List<TerminalLogEntry>> = coordinator.logs
     val bondedHosts: StateFlow<List<BondedHost>> = coordinator.bondedHosts
@@ -81,6 +95,26 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTab(tab: TerminalTab) {
         _activeTab.value = tab
+    }
+
+    fun selectKeyboardLayer(layer: HackerKeyLayer) {
+        _keyboardLayer.value = layer
+    }
+
+    fun toggleModifier(modifierMask: Int) {
+        _latchedModifiers.value = _latchedModifiers.value xor modifierMask
+    }
+
+    fun onVirtualKeyPress(label: String, keyCode: Int) {
+        val mods = _latchedModifiers.value
+        coordinator.sendVirtualKey(label, keyCode, mods)
+        if (mods != 0) _latchedModifiers.value = 0
+    }
+
+    fun onVirtualCharPress(ch: Char) {
+        val mods = _latchedModifiers.value
+        coordinator.sendVirtualChar(ch, mods)
+        if (mods != 0) _latchedModifiers.value = 0
     }
 
     fun selectScript(scriptId: String) {
@@ -112,7 +146,6 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
     fun setTheme(mode: TerminalThemeMode) {
         _themeMode.value = mode
         persistPrefs()
-        coordinator.appendLog("UI", "Tema cambiado a ${mode.label}", LogSeverity.INFO)
     }
 
     fun cycleKeyboardLayout() {
@@ -139,6 +172,14 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
     fun selectTransport(type: TransportType) {
         coordinator.selectTransport(type)
         persistPrefs()
+    }
+
+    fun toggleSimulatorQuick() {
+        if (activeTransportType.value == TransportType.SIMULATOR) {
+            selectTransport(TransportType.BLUETOOTH_HID)
+        } else {
+            selectTransport(TransportType.SIMULATOR)
+        }
     }
 
     fun initializeActiveTransport() {
@@ -275,7 +316,7 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
         }
         _scripts.value = updated
         repository.saveScripts(updated)
-        coordinator.appendLog("LIB", "Script guardado: $cleanName", LogSeverity.SUCCESS)
+        coordinator.appendLog("CMD", "Guardado: $cleanName", LogSeverity.SUCCESS)
     }
 
     fun duplicateScript(script: ScriptEntry) {
@@ -290,7 +331,7 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
         _scripts.value = updated
         _selectedScriptId.value = newId
         repository.saveScripts(updated)
-        coordinator.appendLog("LIB", "Duplicado: ${copy.name}", LogSeverity.INFO)
+        coordinator.appendLog("CMD", "Duplicado: ${copy.name}", LogSeverity.INFO)
     }
 
     fun deleteScript(scriptId: String) {
@@ -301,13 +342,13 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
             _selectedScriptId.value = updated.firstOrNull()?.id
         }
         repository.saveScripts(updated)
-        coordinator.appendLog("LIB", "Eliminado: ${target.name}", LogSeverity.WARN)
+        coordinator.appendLog("CMD", "Eliminado: ${target.name}", LogSeverity.WARN)
     }
 
     fun resetBuiltInScripts() {
         val updated = repository.resetBuiltInDefaults(_scripts.value)
         _scripts.value = updated
-        coordinator.appendLog("LIB", "Scripts base restaurados", LogSeverity.SUCCESS)
+        coordinator.appendLog("CMD", "Scripts base restaurados", LogSeverity.SUCCESS)
     }
 
     fun exportArchiveJson(): String = repository.exportArchiveJson(_scripts.value)
@@ -331,7 +372,7 @@ class KeyOpsViewModel(application: Application) : AndroidViewModel(application) 
             coordinator.appendLog("IO", "Importados ${fresh.size} scripts", LogSeverity.SUCCESS)
             fresh.size
         } catch (e: Exception) {
-            coordinator.appendLog("IO", "Error importando scripts: ${e.message}", LogSeverity.ERROR)
+            coordinator.appendLog("IO", "Error importando: ${e.message}", LogSeverity.ERROR)
             0
         }
     }
