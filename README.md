@@ -1,4 +1,4 @@
-# GhostKey HID — Terminal de Emergencia, Teclado Hacker & Touchpad USB/BT
+# GhostKey HID — Terminal de Emergencia, Teclado & Touchpad USB/BT
 
 **GhostKey** convierte tu teléfono Android (9.0+) en un **teclado físico y touchpad HID programable** diseñado para formatear PCs, entrar a BIOS/UEFI, reparar arranques WinRE, saltar OOBE de Windows 11 y administrar sistemas Linux/Windows.
 
